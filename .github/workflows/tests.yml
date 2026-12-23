@@ -1,0 +1,24 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Downloads, sign-in, uploads and safety
+        run: ./Tests/run.sh
+      - name: Build Zefi
+        run: ./build.sh
+      - name: Check the finished app
+        run: ./Tests/bundle.sh
