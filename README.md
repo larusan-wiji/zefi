@@ -54,6 +54,34 @@ You'll need a Mac with Apple silicon, running macOS 14 or later.
 
 I'll be honest, this is the fiddly part. Zefi doesn't come with a Google sign-in of its own yet, so you make one for yourself. It's free and you only do it once.
 
+### The quick way: let Claude Code or Codex help
+
+If you use [Claude Code](https://claude.com/claude-code) or [Codex](https://openai.com/codex/), paste this in. It does the building and walks you through the Google part one step at a time.
+
+```text
+Help me set up Zefi, an open-source Mac app for downloading big files from Google Drive.
+Repository: https://github.com/larusan-wiji/zefi
+
+1. Check that this Mac has Apple silicon, macOS 14 or later, and Apple's Command Line Tools.
+   If the tools are missing, tell me how to install them and wait.
+2. Clone the repository and read README.md and build.sh before you run anything.
+3. Walk me through "Make your own Google sign-in" in the README, one step at a time.
+   Wait for me after each step. I'll do everything in Google myself, in my own browser.
+4. Ask me for the path of the JSON file I downloaded. Don't open it, print it, copy it into
+   the repository or commit it.
+5. Build Zefi with that file:
+   ZEFI_OAUTH_CLIENT_JSON="/path/to/my-client.json" ./build.sh
+6. Check the app with ./Tests/bundle.sh, then open Zefi.app.
+7. Tell me to click "Sign in with Google" and finish in my browser.
+
+Never ask me for a password, a code or a token. If something fails, show me the error and
+explain it simply before you try a fix.
+```
+
+You still do the Google steps and the sign-in yourself, so your account stays in your hands.
+
+Would you rather do it by hand? Carry on below.
+
 ### 1. Build the app
 
 ```sh
