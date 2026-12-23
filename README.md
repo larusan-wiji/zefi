@@ -9,6 +9,8 @@
 Zefi downloads huge files and folders from Google Drive to your Mac.<br>
 If the connection drops, it picks up right where it left off.
 
+[![Download Zefi for Mac](https://img.shields.io/badge/Download_for_Mac-0A84FF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/larusan-wiji/zefi/releases/latest/download/Zefi.dmg)
+
 ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-black)
 ![Apple silicon](https://img.shields.io/badge/Apple-silicon-black)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI-F05138)
@@ -82,7 +84,17 @@ You still do the Google steps and the sign-in yourself, so your account stays in
 
 Would you rather do it by hand? Carry on below.
 
-### 1. Build the app
+### 1. Get the app
+
+[Download Zefi.dmg](https://github.com/larusan-wiji/zefi/releases/latest/download/Zefi.dmg), open it and drag Zefi into Applications.
+
+The first time you open Zefi, macOS will block it, because I don't have an Apple Developer signature yet. If you're happy to trust it:
+
+1. Try to open Zefi once and close the warning.
+2. Go to **System Settings > Privacy & Security** and scroll down to the message about Zefi.
+3. Click **Open Anyway**.
+
+Would you rather not trust a download? That's fair. Build it yourself, and you can read every line first:
 
 ```sh
 git clone https://github.com/larusan-wiji/zefi.git
