@@ -1,0 +1,14 @@
+.DS_Store
+.build-cache/
+.build/
+*.app/
+*.zip
+*.part
+.env
+.env.*
+*client_secret*.json
+*OAuth*.json
+*oauth*.json
+credentials*.json
+token*.json
+queue.json

@@ -1,0 +1,155 @@
+import SwiftUI
+import AppKit
+import AVKit
+import PDFKit
+import QuickLookUI
+
+struct PreviewView: View {
+    let services: Services
+    @Binding var showDetails: Bool
+    @ObservedObject private var preview: PreviewModel
+    init(services: Services,showDetails: Binding<Bool>) { self.services = services; _showDetails = showDetails; preview = services.preview }
+    // Keeps the arrows clear of page text and scroll bars.
+    private var gutter: CGFloat { preview.items.count > 1 ? 56 : 0 }
+    var body: some View {
+        HStack(spacing:0) {
+            VStack(spacing:0) {
+                stage.frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
+            .background(.quaternary.opacity(0.35))
+            .overlay(alignment:.leading) { arrow("chevron.left","Previous file",-1) }
+            .overlay(alignment:.trailing) { arrow("chevron.right","Next file",1) }
+            if showDetails, let file = preview.item?.file { Divider(); PreviewDetails(services:services,file:file).frame(width:250) }
+        }
+        .background { ArrowKeys { preview.step($0) } }
+    }
+    @ViewBuilder private func arrow(_ icon: String,_ name: String,_ step: Int) -> some View {
+        if preview.items.indices.contains(preview.index + step) {
+            Button { preview.step(step) } label: { Image(systemName:icon).font(.system(size:15,weight:.semibold)).frame(width:36,height:36).background(.regularMaterial,in:Circle()).contentShape(Circle()) }
+                .buttonStyle(.plain).padding(12).help(name).accessibilityLabel(name)
+        }
+    }
+    @ViewBuilder private var stage: some View {
+        switch preview.content {
+        case .image(let image): ZoomableImage(image:image).id(ObjectIdentifier(image)).accessibilityLabel(preview.item?.file.name ?? "Image")
+        case .pdf(let document): PDFPreview(document:document).id(ObjectIdentifier(document)).padding(.horizontal,gutter)
+        case .media(let player): PlayerPreview(player:player).id(ObjectIdentifier(player))
+        case .document(let url): DocumentPreview(url:url).id(url).padding(.horizontal,gutter)
+        case .loading(let progress):
+            still {
+                if let progress, progress > 0 { ProgressView(value:progress).frame(width:160).accessibilityLabel("Loading preview") }
+                else { ProgressView().controlSize(.small).accessibilityLabel("Loading preview") }
+            }
+        case .confirm(let size): still { Text("This preview needs the whole file.").foregroundStyle(.secondary); Button("Load \(bytes(size))"){preview.load(confirmed:true)}.controlSize(.large) }
+        case .unavailable(let reason,let canRetry): still { Text(reason).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:380); if canRetry, services.drive.connected { Button("Try Again"){preview.load()}.buttonStyle(.link) } }
+        }
+    }
+    // The thumbnail stands in while a file loads, or when it can't be shown.
+    private func still<Below: View>(@ViewBuilder _ below: () -> Below) -> some View {
+        VStack(spacing:16) {
+            if let poster = preview.poster { Image(nsImage:poster).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:6)).frame(maxWidth:min(900,poster.size.width),maxHeight:poster.size.height) }
+            else if let file = preview.item?.file { FileIcon(file:file).frame(width:96,height:96) }
+            below()
+        }.padding(.horizontal,64).padding(.vertical,24)
+    }
+}
+private struct PreviewDetails: View {
+    let services: Services
+    var file: DriveFile
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                line("Kind",file.kindName)
+                if file.bytes != nil { line("Size",bytes(file.bytes)) }
+                if let value = file.dimensions { line("Dimensions",value) }
+                if let value = file.duration { line("Length",value) }
+                if let value = file.modified { line("Modified",value.formatted(date:.long,time:.shortened)) }
+                if file.webViewLink != nil { Button("Open in Google Drive"){services.openInDrive(file)}.buttonStyle(.link).padding(.top,4) }
+            }.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+    private func line(_ name: String,_ value: String) -> some View {
+        VStack(alignment:.leading,spacing:2) { Text(name).font(.callout).foregroundStyle(.secondary); Text(value).textSelection(.enabled) }.accessibilityElement(children:.ignore).accessibilityLabel("\(name), \(value)")
+    }
+}
+// Left and right change file wherever focus is; lists, players and PDFs would otherwise take these keys.
+private struct ArrowKeys: NSViewRepresentable {
+    var step: (Int) -> Void
+    final class Listener: NSView {
+        var step: (Int) -> Void = { _ in }
+        private var monitor: Any?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow(); stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+                guard let self, let window = self.window, event.window === window, window.attachedSheet == nil, !(window.firstResponder is NSTextView),
+                      event.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty, event.keyCode == 123 || event.keyCode == 124 else { return event }
+                self.step(event.keyCode == 123 ? -1 : 1); return nil
+            }
+        }
+        func stop() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
+    }
+    func makeNSView(context: Context) -> Listener { Listener() }
+    func updateNSView(_ view: Listener,context: Context) { view.step = step }
+    static func dismantleNSView(_ view: Listener,coordinator: ()) { view.stop() }
+}
+private struct PlayerPreview: NSViewRepresentable {
+    var player: AVPlayer
+    func makeNSView(context: Context) -> AVPlayerView { let view = AVPlayerView(); view.player = player; view.controlsStyle = .inline; view.videoGravity = .resizeAspect; view.showsFullScreenToggleButton = true; player.play(); return view }
+    func updateNSView(_ view: AVPlayerView,context: Context) {}
+    static func dismantleNSView(_ view: AVPlayerView,coordinator: ()) { view.player?.pause(); view.player = nil }
+}
+private struct PDFPreview: NSViewRepresentable {
+    var document: PDFDocument
+    func makeNSView(context: Context) -> PDFView { let view = PDFView(); view.autoScales = true; view.backgroundColor = .clear; view.document = document; return view }
+    func updateNSView(_ view: PDFView,context: Context) {}
+}
+private struct DocumentPreview: NSViewRepresentable {
+    var url: URL
+    func makeNSView(context: Context) -> NSView {
+        guard let view = QLPreviewView(frame:.zero,style:.normal) else { return NSView() }
+        view.shouldCloseWithWindow = false; view.previewItem = url as NSURL; return view
+    }
+    func updateNSView(_ view: NSView,context: Context) {}
+    static func dismantleNSView(_ view: NSView,coordinator: ()) { (view as? QLPreviewView)?.close() }
+}
+// Fits the window until you pinch or double-click to zoom.
+private struct ZoomableImage: NSViewRepresentable {
+    var image: NSImage
+    final class Centered: NSClipView {
+        override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+            var rect = super.constrainBoundsRect(proposed)
+            guard let content = documentView?.frame else { return rect }
+            if rect.width > content.width { rect.origin.x = (content.width - rect.width)/2 }
+            if rect.height > content.height { rect.origin.y = (content.height - rect.height)/2 }
+            return rect
+        }
+    }
+    final class Scroller: NSScrollView {
+        private var fitted: CGFloat = 0
+        private var fit: CGFloat {
+            guard let size = documentView?.frame.size, size.width > 0, size.height > 0 else { return 1 }
+            return min(1,(frame.width - 24)/size.width,(frame.height - 24)/size.height)
+        }
+        override func layout() {
+            super.layout()
+            guard frame.width > 40, frame.height > 40 else { return }
+            let untouched = fitted == 0 || abs(magnification - fitted) < 0.001, value = fit
+            if untouched, abs(value - fitted) > 0.0001 { minMagnification = min(value,0.05); fitted = value; magnification = value }
+        }
+        override func mouseDown(with event: NSEvent) {
+            guard event.clickCount == 2, let documentView else { return super.mouseDown(with:event) }
+            let zoomed = magnification > fit * 1.01
+            animator().setMagnification(zoomed ? fit : max(1,fit * 2.5),centeredAt:documentView.convert(event.locationInWindow,from:nil))
+        }
+    }
+    func makeNSView(context: Context) -> Scroller {
+        let view = Scroller(); view.contentView = Centered(); view.drawsBackground = false; view.contentView.drawsBackground = false
+        view.hasVerticalScroller = true; view.hasHorizontalScroller = true; view.autohidesScrollers = true
+        let picture = NSImageView(frame:NSRect(origin:.zero,size:image.size)); picture.image = image; picture.imageScaling = .scaleProportionallyUpOrDown
+        picture.unregisterDraggedTypes()
+        view.documentView = picture; view.allowsMagnification = true; view.maxMagnification = 8
+        return view
+    }
+    func updateNSView(_ view: Scroller,context: Context) {}
+}
