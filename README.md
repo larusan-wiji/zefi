@@ -36,19 +36,23 @@ Pick files or folders, or paste a Drive link, and Zefi downloads the actual file
 
 <img src="docs/downloads.png" alt="Three large videos downloading at once, with speed and time left">
 
-When a file finishes, Zefi checks it against what Drive says it should be. It never replaces something that's already on your Mac. If the name is taken, the new file gets a number.
+When a file finishes, Zefi checks it against what Drive says it should be. Files you already have get a green tick, and Zefi asks before downloading them twice. It never replaces something that's already on your Mac. If the name is taken, the new file gets a number.
 
-You can also look before you download. Photos, PDFs, documents, video and audio all open inside the app.
+You can also look before you download. Photos, PDFs, documents, video and audio all open inside the app. Photos show the camera, lens and exposure, and videos show their resolution, codec and frame rate.
 
 <img src="docs/preview.png" alt="A photo preview with its size and details">
 
-And if you need to send something the other way, you can upload files or whole folders, and pause them too.
+And if you need to send something the other way, you can upload files or whole folders, and pause them too. Drop them straight onto a folder and that's where they go.
+
+You can tidy up while you're there. Drag files between folders, undo it if you change your mind, give a folder a colour and an icon, or share something with somebody.
 
 ## What Zefi can and can't see
 
 Your Mac talks straight to Google. I don't run a server, there are no analytics, and there's no Zefi account to create.
 
-When you sign in, Zefi asks for read-only access. It asks for one more permission the first time you upload something, and even then it can't change or delete files it didn't add. Your sign-in is stored in your Mac's Keychain.
+When you sign in, Zefi asks for read-only access, and that's all it needs for downloading. It asks for one more permission the first time you upload something, and even then it can't change files it didn't add.
+
+Moving, colouring or sharing something that was already in your Drive needs full access. Google has no smaller permission for that. Zefi asks only when you first try one of those, and you can say no and keep using the rest. It has no delete button. Your sign-in is stored in your Mac's Keychain.
 
 ## Setup
 
@@ -111,10 +115,11 @@ If your Mac says the developer tools are missing, run `xcode-select --install` a
 2. Turn on the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) for it.
 3. Open [Google Auth platform](https://console.cloud.google.com/auth/overview) and click **Get started**. Fill in an app name and your email, and pick **External** when it asks about the audience.
 4. Go to **Audience** and add your own Google address under **Test users**. If you skip this, Google won't let you in.
-5. Go to **Data Access**, click **Add or remove scopes**, add these two and save:
+5. Go to **Data Access**, click **Add or remove scopes**, add these three and save. If you only want to download and upload, leave out the last one:
    ```text
    https://www.googleapis.com/auth/drive.readonly
    https://www.googleapis.com/auth/drive.file
+   https://www.googleapis.com/auth/drive
    ```
 6. Go to **Clients**, click **Create client**, choose **Desktop app**, and download the JSON file it gives you.
 

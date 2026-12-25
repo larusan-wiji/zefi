@@ -79,12 +79,22 @@ enum Adding: String, Identifiable, CaseIterable { case folder, files, wholeFolde
     // Shared is a list rather than a folder, so nothing can be added to it. Some shared folders are view only.
     // Before Zefi may add files, Google's answer about a folder could reflect that, so it only counts afterwards.
     var canAddHere: Bool {
-        guard let folder else { return place == .drive }
-        return place.showsFiles && (folder.capabilities?.canAddChildren != false || !drive.canAdd)
+        guard folder != nil else { return place == .drive }
+        return place.showsFiles && allowsAdding(folder)
+    }
+    func allowsAdding(_ folder: DriveFile?) -> Bool { folder?.capabilities?.canAddChildren != false || !drive.canAdd }
+    // The Shared list is not a folder, so its items cannot be moved out of it.
+    var canMoveFromHere: Bool { place.showsFiles && (folder != nil || place == .drive) }
+    // Folders one step away: the ones above this folder, then the ones inside it.
+    var nearby: [DriveFile?] {
+        guard canMoveFromHere else { return [] }
+        let above: [DriveFile?] = path.isEmpty ? [] : (place == .link ? [linked] : place == .drive ? [nil] : []) + path.dropLast().map { $0 }
+        return above + files.filter(\.isFolder).sorted(using:Self.byName).map { $0 }
     }
     var title: String { folder?.name ?? place.title }
     var selected: [DriveFile] { visible.filter { selection.contains($0.id) } }
     private var cacheKey: String { folder?.id ?? place.title }
+    private func key(_ folder: DriveFile?) -> String { folder?.id ?? Place.drive.title }
 
     func open(_ folder: DriveFile) { path.append(folder); reload(fresh:true) }
     func openLinked(_ folder: DriveFile) {
@@ -94,7 +104,7 @@ enum Adding: String, Identifiable, CaseIterable { case folder, files, wholeFolde
     // depth 0 is the place itself; depth n is the nth folder in the path.
     func go(to depth: Int) { guard depth < path.count else { return }; path = Array(path.prefix(depth)); reload(fresh:true) }
     func back() { go(to:path.count - 1) }
-    func signedOut() { generation = UUID(); cache = [:]; linked = nil; path = []; files = []; visible = []; selection = []; loading = false; error = nil; if place == .link { place = .drive } }
+    func signedOut() { generation = UUID(); cache = [:]; recent = [:]; linked = nil; path = []; files = []; visible = []; selection = []; loading = false; error = nil; if place == .link { place = .drive } }
     func reload(fresh: Bool = false) {
         generation = UUID(); let current = generation
         if fresh { selection = []; anchor = nil; query = ""; kind = nil }
@@ -108,12 +118,45 @@ enum Adding: String, Identifiable, CaseIterable { case folder, files, wholeFolde
             do {
                 let result = try await drive.list(folder:target,shared:shared)
                 guard generation == current else { return }
-                files = result; cache[key] = result; loading = false; arrange()
+                files = settled(result,in:key); cache[key] = files; loading = false; arrange()
             } catch {
                 guard generation == current else { return }
                 loading = false; self.error = error.localizedDescription
             }
         }
+    }
+    // A move shows at once. Google's own lists can take a moment to catch up, so for a while they are corrected.
+    private var recent: [String:(file: DriveFile,key: String,until: Date)] = [:]
+    private func settled(_ list: [DriveFile],in key: String) -> [DriveFile] {
+        recent = recent.filter { $0.value.until > Date() }
+        guard !recent.isEmpty else { return list }
+        let list = list.map { file in recent[file.id].flatMap { $0.key == key ? $0.file : nil } ?? file }
+        guard key != Place.shared.title else { return list }
+        let missing = recent.values.filter { move in move.key == key && !list.contains { $0.id == move.file.id } }.map(\.file)
+        return list.filter { recent[$0.id].map { $0.key == key } ?? true } + missing
+    }
+    func take(_ taken: [DriveFile],from folder: DriveFile?) {
+        // On the way, so in no folder, even if a list arrives meanwhile.
+        for file in taken { recent[file.id] = (file,"",.distantFuture) }
+        change(folder) { list in list.removeAll { file in taken.contains { $0.id == file.id } } }
+    }
+    func put(_ moved: [DriveFile],into folder: DriveFile?) {
+        guard !moved.isEmpty else { return }
+        for file in moved { recent[file.id] = (file,key(folder),Date().addingTimeInterval(20)) }
+        change(folder) { list in list.removeAll { file in moved.contains { $0.id == file.id } }; list += moved }
+    }
+    // Shows a new colour or sharing state wherever this file appears.
+    func update(_ file: DriveFile) {
+        func swap(_ list: inout [DriveFile]) { if let i = list.firstIndex(where:{ $0.id == file.id }) { list[i] = file } }
+        if files.contains(where:{ $0.id == file.id }) { recent[file.id] = (file,cacheKey,Date().addingTimeInterval(20)) }
+        for key in cache.keys { swap(&cache[key]!) }
+        swap(&path); if linked?.id == file.id { linked = file }
+        swap(&files); arrange()
+    }
+    private func change(_ folder: DriveFile?,_ edit: (inout [DriveFile]) -> Void) {
+        let key = key(folder)
+        if var list = cache[key] { edit(&list); cache[key] = list }
+        if key == cacheKey, !loading { edit(&files); arrange() }
     }
     private func arrange() {
         let text = query.trimmingCharacters(in:.whitespaces)

@@ -267,7 +267,7 @@ final class Counter: @unchecked Sendable {
     func run() async throws {
         try await accountDetails(); try await signInCancellation(); try await expiredSession(); try await tokenPairing()
         try await retries(); try await rateLimits(); try await names(); try await queue()
-        try await uploadPermission(); try await uploadTransfers(); try await uploadFolders(); try await uploadProblems(); try uploadSummary(); try await uploadPanel()
+        try await uploadPermission(); try await uploadTransfers(); try await uploadFolders(); try await uploadProblems(); try uploadSummary(); try await uploadPanel(); try await moving(); try await moveRules(); try await sharing(); try await localCopies(); try mediaFacts()
         try await previews(); try await thumbnails(); try await browsing(); try await removeWhileActive()
         try await release()
     }

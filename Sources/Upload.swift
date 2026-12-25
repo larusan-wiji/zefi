@@ -2,8 +2,7 @@ import Foundation
 import CryptoKit
 import UniformTypeIdentifiers
 
-// Adds new files and folders to Drive. The drive.file permission covers only items
-// Zefi created, so nothing that was already in the Drive can be changed from here.
+// Adds new files and folders to Drive, using the drive.file permission. Nothing here changes existing files.
 enum UploadStatus { case waiting, uploading, retrying, paused, completed, failed }
 struct UploadJob: Identifiable {
     let id = UUID()
@@ -73,10 +72,10 @@ extension DriveService {
         guard let http = response as? HTTPURLResponse else { throw ZefiError("Google returned an unexpected response.") }
         return (data,http)
     }
-    private func creation(_ address: String,_ query: [URLQueryItem],name: String,mimeType: String?,folder: DriveFile?,id: String? = nil) throws -> URLRequest {
+    private func creation(_ address: String,_ query: [URLQueryItem],name: String,mimeType: String?,folder: DriveFile?,id: String? = nil,extra: [String:Any] = [:]) throws -> URLRequest {
         var components = URLComponents(string:address)!
         components.queryItems = query + [.init(name:"supportsAllDrives",value:"true"),.init(name:"fields",value:Self.fileFields)]
-        var details: [String:Any] = ["name":name]
+        var details: [String:Any] = extra.merging(["name":name]) { $1 }
         if let id { details["id"] = id }
         if let mimeType { details["mimeType"] = mimeType }
         if let folder { details["parents"] = [folder.id] }
@@ -87,8 +86,11 @@ extension DriveService {
         return request
     }
     // Without an ID this must not be retried: a repeat after a lost reply could make a second folder.
-    func createFolder(_ name: String,in folder: DriveFile?,id: String? = nil) async throws -> DriveFile {
-        let request = try creation("https://www.googleapis.com/drive/v3/files",[],name:name,mimeType:"application/vnd.google-apps.folder",folder:folder,id:id)
+    func createFolder(_ name: String,in folder: DriveFile?,id: String? = nil,color: String? = nil,symbol: String? = nil) async throws -> DriveFile {
+        var extra: [String:Any] = [:]
+        if let color { extra["folderColorRgb"] = color }
+        if let symbol { extra["appProperties"] = ["zefiSymbol":symbol] }
+        let request = try creation("https://www.googleapis.com/drive/v3/files",[],name:name,mimeType:"application/vnd.google-apps.folder",folder:folder,id:id,extra:extra)
         let (data,response) = try await send(request)
         // An earlier try did arrive, so use the folder it made.
         if let id, response.statusCode == 409 { return try JSONDecoder().decode(DriveFile.self,from:try await self.request(path:"files/" + id,query:[.init(name:"fields",value:Self.fileFields),.init(name:"supportsAllDrives",value:"true")],key:nil,id:nil)) }

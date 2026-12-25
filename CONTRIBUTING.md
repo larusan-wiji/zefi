@@ -40,7 +40,8 @@ The tests use a simulated Google, so you don't need an account to run them. They
 
 - Never overwrite or delete a file that Zefi didn't create.
 - Keep partial downloads so they can resume, and keep existing queues working.
-- Sign-in stays read-only. Ask for `drive.file` only when someone first adds something, and never ask for wider access.
+- Sign-in stays read-only. Ask for `drive.file` only when someone first adds something, and for `drive` only when they first move, colour or share something Zefi didn't add.
+- Only change what the person asked for. Moves can be undone, and sharing something private asks first.
 - Send access tokens only to Google. Keep them out of logs and files.
 - Never commit a Google client JSON, a token or anyone's real file names.
 

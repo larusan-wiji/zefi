@@ -17,7 +17,7 @@ struct DownloadsView: View {
     var body: some View {
         let failed = manager.jobs.filter { $0.status == .failed }, done = manager.jobs.filter { $0.status == .completed }.reversed() as [DownloadJob]
         let open = manager.jobs.filter { $0.status != .failed && $0.status != .completed }
-        if manager.jobs.isEmpty { ContentUnavailableView("No downloads yet",systemImage:"arrow.down.circle",description:Text("Files you download from Drive appear here.")) }
+        if manager.jobs.isEmpty { EmptyState(badge:"arrow.down",title:"No downloads yet",message:"Files you download from Drive appear here.") }
         else {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:0) {

@@ -4,8 +4,12 @@ import Foundation
 final class FakeGoogle: URLProtocol, @unchecked Sendable {
     enum Mode { case normal, offline, slow }
     private static let lock = NSLock()
-    private static var _mode = Mode.normal, _photo = Data(), _files: [String:Data] = [:], _made: [[String:Any]] = [], _sessions: [Int:(stored: Int,total: Int)] = [:], _outside: [String] = []
+    private static var _mode = Mode.normal, _photo = Data(), _files: [String:Data] = [:], _made: [[String:Any]] = [], _sessions: [Int:(stored: Int,total: Int)] = [:], _outside: [String] = [], _moved: [String:String] = [:], _colors: [String:String] = [:], _symbols: [String:String] = [:], _people: [[String:Any]] = [["id":"me","type":"user","role":"owner","emailAddress":"sam@example.com","displayName":"Sam Taylor"],["id":"p1","type":"user","role":"writer","emailAddress":"alex@example.com","displayName":"Alex Morgan"]]
+    static var people: [[String:Any]] { lock.withLock { _people } }
+    static var colors: [String:String] { lock.withLock { _colors } }
+    static var symbols: [String:String] { lock.withLock { _symbols } }
     static var mode: Mode { get { lock.withLock { _mode } } set { lock.withLock { _mode = newValue } } }
+    static var moved: [String:String] { lock.withLock { _moved } }
     static var made: [[String:Any]] { lock.withLock { _made } }
     // Hosts other than Google that were sent the access token.
     static var outside: [String] { lock.withLock { _outside } }
@@ -16,11 +20,22 @@ final class FakeGoogle: URLProtocol, @unchecked Sendable {
         var value: [String:Any] = ["id":id,"name":name,"mimeType":type,"modifiedTime":"2026-12-\(10 + abs(id.unicodeScalars.reduce(0) { $0 + Int($1.value) }) % 12)T09:30:00.000Z","webViewLink":"https://drive.google.com/x/\(id)"]
         if let size { value["size"] = String(_files[id]?.count ?? size) }
         if type.hasPrefix("image/") || type.hasPrefix("video/") { value["thumbnailLink"] = "https://lh3.googleusercontent.com/\(id)=s220" }
+        if let color = _colors[id] { value["folderColorRgb"] = color }
+        if let symbol = _symbols[id] { value["appProperties"] = ["zefiSymbol":symbol] }
         return value.merging(extra) { $1 }
     }
+    // Everything, with moved files in their new folders.
     static func all() -> [String:[[String:Any]]] {
-        ["root":[file("trip","Iceland trip",folder),file("clients","Client work",folder),file("empty","Empty folder",folder),
-                 file("photo","Waterfall.jpg","image/jpeg",100,["imageMediaMetadata":["width":1600,"height":1000]]),file("clip","Drone clip.mp4","video/mp4",100,["videoMediaMetadata":["width":640,"height":360,"durationMillis":"4000"]]),
+        var files = original()
+        for (id,parent) in _moved {
+            guard let old = files.first(where:{ $0.key != "shared" && $0.value.contains { $0["id"] as? String == id } })?.key, let file = files[old]!.first(where:{ $0["id"] as? String == id }) else { continue }
+            files[old]!.removeAll { $0["id"] as? String == id }; files[parent,default:[]].append(file)
+        }
+        return files
+    }
+    private static func original() -> [String:[[String:Any]]] {
+        ["root":[file("trip","Iceland trip",folder),file("clients","Client work",folder,nil,["shared":true]),file("empty","Empty folder",folder),
+                 file("photo","Waterfall.jpg","image/jpeg",100,["imageMediaMetadata":["width":1600,"height":1000,"cameraMake":"Apple","cameraModel":"iPhone 16 Pro","lens":"iPhone 16 Pro back triple camera 6.765mm f/1.78","isoSpeed":80,"exposureTime":0.004,"aperture":1.78,"focalLength":6.765,"exposureBias":0,"flashUsed":false,"time":"2026:07:14 18:42:10"]]),file("clip","Drone clip.mp4","video/mp4",100,["videoMediaMetadata":["width":640,"height":360,"durationMillis":"4000"]]),
                  file("paper","Itinerary.pdf","application/pdf",100),file("sheet","Budget.csv","text/csv",100),file("doc","Packing notes","application/vnd.google-apps.document"),
                  file("big","Raw footage.zip","application/zip",big),file("huge","Print layout.pdf","application/pdf",900_000_000),file("locked","Contract.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",40_000,["capabilities":["canDownload":false]]),
                  file("long","A very long file name that keeps going so the end has to be shortened in every place it is shown.wav","audio/wav",3_400_000)] + _made.filter { $0["parent"] == nil },
@@ -50,12 +65,22 @@ final class FakeGoogle: URLProtocol, @unchecked Sendable {
         if request.value(forHTTPHeaderField:"Authorization") != nil, host != "www.googleapis.com", !host.hasSuffix(".googleusercontent.com") { Self.lock.withLock { Self._outside.append(host) } }
         if mode == .offline { client?.urlProtocol(self,didFailWithError:URLError(.notConnectedToInternet,userInfo:[NSLocalizedDescriptionKey:"The Internet connection appears to be offline."])); return }
         if host == "oauth2.googleapis.com" {
-            let scope = String(data:body(),encoding:.utf8)!.contains("code=add") ? DriveService.readScope + " " + DriveService.addScope : DriveService.readScope
+            let sent = String(data:body(),encoding:.utf8)!, google = "https://www.googleapis.com/auth/drive"
+            let scope = google + ".readonly" + (sent.contains("code=add") || sent.contains("code=move") ? " " + google + ".file" : "") + (sent.contains("code=move") ? " " + google : "")
             return send(["access_token":"test","refresh_token":"test","expires_in":3600,"scope":scope])
         }
         if host.hasSuffix("googleusercontent.com") { return send(Self.lock.withLock { Self._photo }) }
-        if path.hasSuffix("/about") { return send(["user":["displayName":"Sam Taylor","emailAddress":"sam@example.com","photoLink":"https://lh3.googleusercontent.com/me=s64"],"storageQuota":["limit":"2199023255552","usage":"412316860416"]]) }
+        if path.hasSuffix("/about") { return send(["user":["displayName":"Sam Taylor","emailAddress":"sam@example.com","photoLink":"https://lh3.googleusercontent.com/me=s64"],"storageQuota":["limit":"2199023255552","usage":"412316860416"],"folderColorPalette":["#ac725e","#d06b64","#f83a22","#fa573c","#ff7537","#ffad46","#42d692","#16a765","#7bd148","#b3dc6c","#fbe983","#fad165","#92e1c0","#9fe1e7","#9fc6e7","#4986e7","#9a9cff","#b99aff","#8f8f8f","#cabdbf","#cca6ac","#f691b2","#cd74e6","#a47ae2"]]) }
         if path.hasSuffix("/generateIds") { return send(["ids":[UUID().uuidString]]) }
+        if path.contains("/permissions") {
+            let detail = (try? JSONSerialization.jsonObject(with:body())) as? [String:Any] ?? [:]
+            Self.lock.withLock {
+                if request.httpMethod == "POST" { Self._people.append(detail.merging(["id":"p\(Self._people.count)x"]) { $1 }) }
+                if request.httpMethod == "DELETE" { Self._people.removeAll { $0["id"] as? String == id } }
+                if request.httpMethod == "PATCH", let i = Self._people.firstIndex(where:{ $0["id"] as? String == id }) { Self._people[i]["role"] = detail["role"] }
+            }
+            return send(["permissions":Self.people])
+        }
         if request.httpMethod == "POST" {
             let detail = (try? JSONSerialization.jsonObject(with:body())) as? [String:Any] ?? [:], type = detail["mimeType"] as? String ?? ""
             if path.hasPrefix("/upload/") {
@@ -65,7 +90,17 @@ final class FakeGoogle: URLProtocol, @unchecked Sendable {
             }
             var new: [String:Any] = ["id":detail["id"] ?? UUID().uuidString,"name":detail["name"] ?? "","mimeType":type,"modifiedTime":"2026-12-23T10:00:00.000Z"]
             if let parent = (detail["parents"] as? [String])?.first { new["parent"] = parent }
+            for key in ["folderColorRgb","appProperties"] { if let value = detail[key] { new[key] = value } }
             Self.lock.withLock { Self._made.append(new) }; return send(new)
+        }
+        if request.httpMethod == "PATCH" {
+            if id == "locked" { return send(["error":["code":403,"message":"No","errors":[["reason":"insufficientFilePermissions"]]]],status:403,delay:0.3) }
+            if let detail = (try? JSONSerialization.jsonObject(with:body())) as? [String:Any], let color = detail["folderColorRgb"] as? String {
+                return send(Self.lock.withLock { Self._colors[id] = color; Self._symbols[id] = (detail["appProperties"] as? [String:Any])?["zefiSymbol"] as? String; return Self.all().values.joined().first { $0["id"] as? String == id } ?? [:] })
+            }
+            let parent = URLComponents(url:url,resolvingAgainstBaseURL:false)!.queryItems!.first { $0.name == "addParents" }!.value!
+            Self.lock.withLock { Self._moved[id] = parent }
+            return send(Self.lock.withLock { Self.all() }.values.joined().first { $0["id"] as? String == id } ?? [:],delay:0.3)
         }
         if request.httpMethod == "PUT" {
             let n = Int(query.dropFirst(2))!, range = request.value(forHTTPHeaderField:"Content-Range")!.dropFirst(6).split(separator:"/")[0].split(separator:"-").compactMap { Int($0) }
@@ -84,6 +119,7 @@ final class FakeGoogle: URLProtocol, @unchecked Sendable {
             let key = query.contains("sharedWithMe") ? "shared" : files.keys.first { query.contains("'\($0)' in parents") } ?? ""
             return send(["files":files[key] ?? []],delay:mode == .slow ? 1.5 : 0)
         }
+        if query.contains("fields=parents") { return send(["parents":files.filter { $0.key != "shared" && $0.value.contains { $0["id"] as? String == id } }.map(\.key)]) }
         if id == "linked" { return send(Self.file("linked","Final delivery files",Self.folder)) }
         if let one = known.first(where:{ $0["id"] as? String == id }) { return send(one) }
         send(["error":["code":404,"message":"File not found: \(id).","errors":[["reason":"notFound"]]]],status:404)

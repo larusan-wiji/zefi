@@ -209,6 +209,26 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         } catch { progress(sizeOnDisk(job.partial),expected,0); completion(.failure(error)) }
     }
 }
+// What the side panel says about the downloads in it. Matches UploadSummary.
+struct DownloadSummary {
+    let active, waiting, failed, saved: [DownloadJob]
+    // Running and failed downloads in the order they were added. These stay on top.
+    let attention: [DownloadJob]
+    let speed: Double
+    init(_ jobs: [DownloadJob],speeds: [UUID:Double] = [:]) {
+        waiting = jobs.filter { $0.status == .queued }
+        failed = jobs.filter { $0.status == .failed }
+        saved = jobs.filter { $0.status == .completed }.reversed()
+        attention = jobs.filter { $0.status != .queued && $0.status != .completed }
+        active = attention.filter { $0.status != .failed }
+        speed = active.reduce(0) { $0 + (speeds[$1.id] ?? 0) }
+    }
+    var open: [DownloadJob] { active + waiting }
+    var paused: Bool { !open.isEmpty && open.allSatisfy { $0.status == .paused } }
+    var total: Int64 { (open + saved).reduce(0) { $0 + ($1.total ?? 0) } }
+    var received: Int64 { (open + saved).reduce(0) { $0 + min($1.received,$1.total ?? $1.received) } }
+    var seconds: Double? { speed > 0 ? Double(open.filter { $0.status != .paused }.reduce(0) { $0 + max(0,($1.total ?? 0) - $1.received) })/speed : nil }
+}
 // Status by Drive file ID. Changes only with status, so file lists do not redraw on every progress tick.
 @MainActor final class QueueIndex: ObservableObject {
     @Published private(set) var status: [String:DownloadStatus] = [:]
@@ -226,9 +246,20 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     // Problems stay until dismissed; toasts confirm an action and fade.
     @Published var message: String?
     @Published var toast: String?
+    // The panel beside the files. It opens for new downloads, and closing it forgets the finished ones there.
+    // The Downloads page keeps everything.
+    @Published private(set) var showing = false
+    @Published private(set) var recent: Set<UUID> = []
+    var recentJobs: [DownloadJob] { recent.isEmpty ? [] : jobs.filter { recent.contains($0.id) } }
+    func show() { showing = true }
+    func hide() { showing = false; recent = Set(recentJobs.filter { $0.status != .completed && $0.status != .failed }.map(\.id)) }
+    private func present(_ new: [DownloadJob]) { guard !new.isEmpty else { return }; recent.formUnion(new.map(\.id)); showing = true }
     // How many requests are still listing folders.
     @Published private(set) var preparing = 0
     let index = QueueIndex()
+    let local: LocalFiles
+    // Files that are already on this Mac, waiting for a yes to download them again.
+    @Published var repeats: RepeatRequest?
     let drive: DriveService
     private var transfers: [UUID:Transfer] = [:]
     private var active: Set<UUID> = []
@@ -248,6 +279,9 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         self.drive = drive; self.protocolClasses = protocolClasses
         self.directory = UserDefaults.standard.string(forKey:"zefi.destination") ?? defaultFolder
         self.storeURL = storeURL ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first!.appendingPathComponent("Zefi/queue.json")
+        let history = self.storeURL.deletingPathExtension().lastPathComponent == "queue" ? "history.json" : self.storeURL.deletingPathExtension().lastPathComponent + "-history.json"
+        let saved = (try? Data(contentsOf:self.storeURL)).flatMap { try? JSONDecoder().decode([DownloadJob].self,from:$0) } ?? []
+        local = LocalFiles(storeURL:self.storeURL.deletingLastPathComponent().appendingPathComponent(history),jobs:saved)
         guard FileManager.default.fileExists(atPath:self.storeURL.path) else { return }
         do {
             jobs = try JSONDecoder().decode([DownloadJob].self,from:Data(contentsOf:self.storeURL)).map { j in
@@ -284,31 +318,45 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         if panel.runModal() == .OK, let url = panel.url { directory = url.path; UserDefaults.standard.set(directory,forKey:"zefi.destination") }
     }
     func enqueue(_ files: [DriveFile]) async {
-        var count = 0, skipped = 0
+        var count = 0, skipped = 0, found = 0
         preparing += 1; defer { preparing -= 1 }
         reserved = Set(jobs.map { pathKey($0.path) })
         reservedFolders = Set(Set(jobs.map { $0.destination.deletingLastPathComponent().path }).map(pathKey))
         do {
             var visited = Set<String>()
-            try await add(files,base:URL(fileURLWithPath:directory),visited:&visited,count:&count,skipped:&skipped)
-            toast = count == 0 ? "No downloadable files found." : "\(count) file\(count == 1 ? "" : "s") added to the queue.\(skipped > 0 ? " \(skipped) unsupported or duplicate item(s) skipped." : "")"
+            try await add(files,base:URL(fileURLWithPath:directory),visited:&visited,count:&count,skipped:&skipped,found:&found)
+            // The panel shows what was added, so this only says what was not.
+            toast = skipped > 0 ? "\(skipped) item\(skipped == 1 ? "" : "s") skipped: already downloading, or can’t be downloaded." : count == 0 && found == 0 ? "No downloadable files found." : nil
         } catch { message = "Added \(count) files. " + error.localizedDescription }
         schedule()
     }
     // Folders first, as Drive lists them. The files of each folder join the queue together, so large folders stay quick.
-    private func add(_ files: [DriveFile],base: URL,visited: inout Set<String>,count: inout Int,skipped: inout Int) async throws {
+    private func add(_ files: [DriveFile],base: URL,visited: inout Set<String>,count: inout Int,skipped: inout Int,found: inout Int) async throws {
         for file in files where file.isFolder {
             guard visited.insert(file.id).inserted else { skipped += 1; continue }
             let children = try await drive.list(folder:file,patient:true)
-            try await add(children,base:folderDestination(base:base,name:safeName(file.name)),visited:&visited,count:&count,skipped:&skipped)
+            try await add(children,base:folderDestination(base:base,name:safeName(file.name)),visited:&visited,count:&count,skipped:&skipped,found:&found)
         }
-        var waiting = Set(jobs.filter { $0.status != .completed }.map(\.file.id)), new: [DownloadJob] = []
+        var waiting = Set(jobs.filter { $0.status != .completed }.map(\.file.id)), new: [DownloadJob] = [], here: [(DriveFile,URL,String)] = []
         for file in files where !file.isFolder {
             guard file.downloadable, waiting.insert(file.id).inserted else { skipped += 1; continue }
+            if case .current(let path) = local.copy(of:file,in:base.path) { here.append((file,base,path)); continue }
             let dest = uniqueDestination(base:base,name:safeName(file.name))
             new.append(DownloadJob(file:file,path:dest.path,total:file.bytes)); reserved.insert(pathKey(dest.path))
         }
-        if !new.isEmpty { jobs += new; count += new.count }
+        if !new.isEmpty { jobs += new; count += new.count; present(new) }
+        if !here.isEmpty { found += here.count; repeats = RepeatRequest(files:(repeats?.files ?? []) + here) }
+    }
+    // Saves second copies beside the first ones, which stay as they are.
+    func downloadAgain(_ request: RepeatRequest) {
+        repeats = nil
+        reserved = Set(jobs.map { pathKey($0.path) }); reservedFolders = []
+        var waiting = Set(jobs.filter { $0.status != .completed }.map(\.file.id)), new: [DownloadJob] = []
+        for (file,base,_) in request.files where waiting.insert(file.id).inserted {
+            let dest = uniqueDestination(base:base,name:safeName(file.name)); reserved.insert(pathKey(dest.path))
+            new.append(DownloadJob(file:file,path:dest.path,total:file.bytes))
+        }
+        jobs += new; present(new); schedule()
     }
     // An existing folder is shared, but a file with the same name is not.
     private func folderDestination(base: URL,name: String) -> URL {
@@ -333,7 +381,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     func pauseAll() { pause(Set(jobs.filter { [.queued,.retrying,.downloading].contains($0.status) }.map(\.id))) }
     func resumeAll() { resume(Set(jobs.filter { [.paused,.failed].contains($0.status) }.map(\.id))) }
     // Many jobs change as one, so the queue is saved and drawn once.
-    private func pause(_ ids: Set<UUID>) {
+    func pause(_ ids: Set<UUID>) {
         var changed = jobs
         for i in changed.indices where ids.contains(changed[i].id) && changed[i].status != .completed {
             let id = changed[i].id
@@ -363,9 +411,11 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         jobs.removeAll {$0.id==id}; save()
     }
     func clearCompleted() { jobs.removeAll {$0.status == .completed}; save() }
-    func reveal(_ job: DownloadJob) {
-        guard FileManager.default.fileExists(atPath:job.path) else { message = "“\(job.destination.lastPathComponent)” was moved or deleted. Select it in Drive to download it again."; return }
-        NSWorkspace.shared.activateFileViewerSelecting([job.destination])
+    func reveal(_ job: DownloadJob) { reveal(job.path) }
+    func reveal(_ path: String) {
+        let url = URL(fileURLWithPath:path)
+        guard FileManager.default.fileExists(atPath:path) else { message = "“\(url.lastPathComponent)” was moved or deleted. Select it in Drive to download it again."; return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
     // Starts waiting downloads and saves the queue.
     func schedule() {
@@ -409,6 +459,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         case .success(let saved):
             forgetRetries(id)
             update(id){ $0.path = saved.path; $0.status = .completed; $0.received = sizeOnDisk(saved); $0.total = $0.received; $0.error = nil }
+            if let done = jobs.first(where:{$0.id==id}) { local.remember(done) }
         case .failure(let error):
             let size = sizeOnDisk(job.partial)
             if paused { update(id){ $0.status = .paused; $0.received = size } }

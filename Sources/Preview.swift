@@ -183,6 +183,8 @@ struct PreviewItem: Identifiable, Equatable {
     @Published private(set) var index = 0
     @Published private(set) var content: Content = .loading(nil)
     @Published private(set) var poster: NSImage?
+    // Details read from the file itself, by preview ID.
+    @Published private(set) var facts: [String:MediaFacts] = [:]
     private var task: Task<Void,Never>?
     private var stream: MediaStream?
     private var files: [String:URL] = [:]
@@ -197,7 +199,7 @@ struct PreviewItem: Identifiable, Equatable {
     func close() {
         stop(); items = []; index = 0; content = .loading(nil); poster = nil
         // Preview copies are temporary: remove them as soon as the viewer closes.
-        files = [:]; try? FileManager.default.removeItem(at:folder)
+        files = [:]; facts = [:]; try? FileManager.default.removeItem(at:folder)
     }
     private func stop() {
         task?.cancel(); task = nil; stream?.stop(); stream = nil
@@ -233,6 +235,7 @@ struct PreviewItem: Identifiable, Equatable {
         try Task.checkCancellation()
         switch kind {
         case .image:
+            if facts[item.id] == nil, let found = await Task.detached(operation:{ MediaFacts.photo(at:url) }).value { facts[item.id] = found }
             guard let image = await Task.detached(operation:{ (try? Data(contentsOf:url,options:.mappedIfSafe)).flatMap { decodeImage($0,maxPixels:6000) } }).value else { return .unavailable("This image could not be opened.") }
             return .image(image)
         case .pdf, .googleDocument:
@@ -253,6 +256,8 @@ struct PreviewItem: Identifiable, Equatable {
             return .unavailable("macOS can’t play this format. Download it to open it in another app.")
         }
         let player = AVPlayer(playerItem:AVPlayerItem(asset:asset)); stream?.player = player
+        // The format is read after the player shows, so it never holds it up.
+        if let id = item?.id, facts[id] == nil { Task { [weak self] in if let found = await MediaFacts.media(asset) { self?.facts[id] = found } } }
         return .media(player)
     }
     private func fetch(_ file: DriveFile,export: Bool) async throws -> URL {

@@ -1,8 +1,8 @@
 # Zefi release test
 
-Version 0.2.0 (build 3), tested 23 December 2026 on macOS 27.2, Apple silicon.
+Version 0.2.0 (build 3), tested 25 December 2026 on macOS 27.2, Apple silicon.
 
-**51 backend checks, 86 window checks in dark and again in light, and 7 package checks. All pass.**
+**56 backend checks, 131 window checks in dark and again in light, and 7 package checks. All pass.**
 
 These use a simulated Google. They do not prove that Google itself, or a real Drive, behaves the same way. The sections near the end say what was and was not checked with a real account.
 
@@ -28,6 +28,10 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | M1 | Menu items that could not work did nothing. New Window opened a second window onto the same data | Greyed out. New Window removed |
 | V1 | VoiceOver could not read the preview details, and read a dash for files without a size | Both read properly |
 | T3 | Signing out did not mention that uploads stop | It does |
+| X | A folder that was refreshing while files moved into it could show them twice | Moved files are held until Google's list catches up |
+| G19 | The "…" menu for long paths had no name for VoiceOver | Named |
+| G5 | In a short window the empty folder page grew past the window, so its dashed edge was cut off | The picture steps aside when there is no room |
+| Z2 | In the smallest window the open panel pushed the Transfers button off the toolbar | The window widens before the panel opens, as far as the screen allows |
 | Design | Download rows had no hover highlight, single files had a needless Pause All, one icon ignored the accent colour, Settings showed a scroll bar, button shapes and sizes differed | Matched across screens |
 
 ## Backend: release cases
@@ -85,6 +89,11 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 - Browsing sorts, filters, selects and goes back
 - An active download can be removed directly
 - Rejected OAuth client files leave the existing app unchanged
+- Moving takes files to the folder, survives Google's limits, and Undo puts them back
+- Moves are refused where they cannot work, and ask before sharing or using full access
+- Sharing invites, changes roles, opens and closes the link, and folder colours and icons are set
+- Files already on this Mac are marked, and downloading them again asks and never overwrites
+- Photo and video details read the camera, lens, exposure, size and codec
 
 ## Window: every screen, in dark and light
 ### Sign-in and menus
@@ -118,6 +127,8 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | G15 | Shared has no plus button | Pass |
 | G16 | The plus button returns in My Drive | Pass |
 | G17 | A slow folder shows that it is loading | Pass |
+| G18 | The path ends with the folder on screen | Pass |
+| G19 | A long path stays on one line | Pass |
 
 ### Adding folders and files
 | Case | What must happen | Result |
@@ -130,6 +141,9 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | P6 | File Upload in the File menu opens the picker and names the folder | Pass |
 | P7 | Folder Upload in the File menu opens the picker and names the folder | Pass |
 | P8 | View-only folders have no plus button | Pass |
+| P9 | An empty view-only folder does not offer to add files | Pass |
+| P10 | A new folder can have a colour and an icon | Pass |
+| P11 | The folder is made with them | Pass |
 
 ### Opening links
 | Case | What must happen | Result |
@@ -145,7 +159,7 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 ### Previews
 | Case | What must happen | Result |
 |---|---|---|
-| V1 | A photo opens with its details and Download | Pass |
+| V1 | A photo opens with its camera, lens, exposure and Download | Pass |
 | V2 | Details can be hidden | Pass |
 | V3 | The right arrow key moves on | Pass |
 | V4 | Space closes the preview | Pass |
@@ -157,11 +171,12 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | V10 | A protected file says why it cannot open | Pass |
 | V11 | Other files say so and can be downloaded | Pass |
 | V12 | The back arrow closes the preview | Pass |
+| V13 | A video shows its codec, frame rate and resolution | Pass |
 
 ### Downloads page
 | Case | What must happen | Result |
 |---|---|---|
-| D20 | Download queues the selection and confirms it | Pass |
+| D20 | Download queues the selection and opens the panel beside the files | Pass |
 | D21 | Pause All in the menu pauses, and the page offers Resume All | Pass |
 | D22 | Resume All starts them, with speed and time left | Pass |
 | D23 | Downloads are grouped by what they need | Pass |
@@ -170,12 +185,24 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | D26 | Removing deletes only that part | Pass |
 | D28 | With one download left, only its own buttons show | Pass |
 | D27 | Clear List keeps the files | Pass |
+| D30 | A download can pause in the panel | Pass |
+| D31 | Closing keeps downloads going, with the Transfers button last in the toolbar | Pass |
+| D32 | And the button brings the panel back | Pass |
 
-### Upload panel
+### Already on this Mac
+| Case | What must happen | Result |
+|---|---|---|
+| H1 | Files already on this Mac are marked, even after clearing the list | Pass |
+| H2 | Selecting one says so | Pass |
+| H3 | Downloading it again asks first | Pass |
+| H4 | Skipping downloads nothing | Pass |
+| H5 | Download Again adds a second copy and keeps the first | Pass |
+
+### Transfers panel
 | Case | What must happen | Result |
 |---|---|---|
 | U10 | The upload panel stays away until it is needed | Pass |
-| U11 | Adding files opens the panel | Pass |
+| U11 | Adding files opens the panel, beside a paused download | Pass |
 | U12 | Pause All stops every upload | Pass |
 | U13 | Resume All starts them again | Pass |
 | U14 | One file can pause alone | Pass |
@@ -183,9 +210,50 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | U16 | The panel steps aside for a preview | Pass |
 | U17 | And comes back after it | Pass |
 | U18 | Closing keeps uploads going, with a button to bring it back | Pass |
-| U19 | The Uploads button brings the panel back | Pass |
+| U19 | Show Transfers brings the panel back | Pass |
 | U20 | The end result is clear | Pass |
 | U21 | Closing afterwards leaves nothing behind | Pass |
+
+### Drag and drop, and moving
+| Case | What must happen | Result |
+|---|---|---|
+| X1 | Over the page, files from the Mac say where they will go | Pass |
+| X2 | Over a folder, they will go into that folder | Pass |
+| X3 | Dropping uploads into that folder | Pass |
+| X4 | A dragged file says where it will move | Pass |
+| X5 | A file cannot be dropped where it already is | Pass |
+| X6 | The first move explains full access before Google does | Pass |
+| X7 | Continue asks Google for full access | Pass |
+| X8 | After approval the move finishes and can be undone | Pass |
+| X9 | Undo brings it back | Pass |
+| X10 | Several files move together | Pass |
+| X11 | Moving into a shared folder asks first | Pass |
+| X12 | Cancelling moves nothing | Pass |
+| X13 | Waiting over a folder opens it | Pass |
+| X14 | The empty folder says what will arrive | Pass |
+| X15 | And it arrives there | Pass |
+| X16 | The path above the files takes drops too | Pass |
+| X17 | And moves files up | Pass |
+| X18 | My Drive in the sidebar takes drops | Pass |
+| X19 | And moves files there | Pass |
+| X20 | A folder cannot go into itself | Pass |
+| X21 | A refused file comes back with a reason | Pass |
+| X22 | A view-only folder says it cannot take files | Pass |
+| X23 | In the list, dropping on a folder's row moves there | Pass |
+| X24 | Command-Z undoes a move | Pass |
+
+These drops are made by the test, not a real mouse. A real drag starts and shows its name card; a real drop has not been tried.
+
+### Sharing, colours and icons
+| Case | What must happen | Result |
+|---|---|---|
+| Y1 | Share shows who can open a file | Pass |
+| Y2 | Copy Link copies it | Pass |
+| Y3 | An unfinished address cannot be sent | Pass |
+| Y4 | An invited person appears as a viewer | Pass |
+| Y5 | The file then counts as shared | Pass |
+| Y6 | Folder colours come from Google, with icons beside them | Pass |
+| Y7 | The folder takes the new colour and icon | Pass |
 
 ### Settings
 | Case | What must happen | Result |
@@ -200,7 +268,7 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | Case | What must happen | Result |
 |---|---|---|
 | Z1 | The window cannot get too small to use | Pass |
-| Z2 | The plus button and panel still fit at the smallest size | Pass |
+| Z2 | The plus button, Transfers button and panel still fit at the smallest size | Pass |
 
 ### Problems, quitting and privacy
 | Case | What must happen | Result |
@@ -239,7 +307,13 @@ Tick these before giving Zefi to anyone.
 - [ ] Upload a large file: pause, resume, then turn Wi-Fi off and on.
 - [ ] Upload a folder, and drag a file into a shared folder you can edit.
 - [ ] Right-click a file and use each item.
-- [ ] Run Zefi on a Mac with macOS 14 or 15. It was only run on macOS 27.2.
+- [ ] Run Zefi on a Mac with macOS 14 or 15. It was only run on macOS 27.2. The toolbar, sidebar and panel are drawn differently there.
+- [ ] Drag a file onto a folder with the real mouse, then press Undo.
+- [ ] Move a file Zefi didn't add, and read Google's full access page before agreeing.
+- [ ] Give a folder a colour and an icon. Check the colour at drive.google.com, and the icon after quitting and reopening Zefi.
+- [ ] Open Share on a file and copy its link. Don't invite anyone while testing.
+- [ ] Open a phone photo and a phone video, and check the camera, lens and codec.
+- [ ] Download a file you already have, and check that Zefi asks and keeps the first copy.
 
 ## Known limits, not faults
 - The local signature makes macOS ask for the Mac password after every new build, and warn on other Macs. An Apple Developer ID signature and notarization remove both.

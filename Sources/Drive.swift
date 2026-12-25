@@ -122,8 +122,12 @@ final class OAuthCallback {
     }
 }
 struct DriveFile: Codable, Identifiable, Hashable {
-    struct Capabilities: Codable, Hashable { var canDownload: Bool?; var canAddChildren: Bool? }
-    struct ImageDetails: Codable, Hashable { var width: Int?; var height: Int? }
+    struct Capabilities: Codable, Hashable { var canDownload: Bool?; var canAddChildren: Bool?; var canMoveItemWithinDrive: Bool?; var canShare: Bool?; var canEdit: Bool? }
+    struct ImageDetails: Codable, Hashable {
+        var width: Int?; var height: Int?; var time: String?
+        var cameraMake: String?; var cameraModel: String?; var lens: String?
+        var exposureTime: Float?; var aperture: Float?; var focalLength: Float?; var isoSpeed: Int?; var exposureBias: Float?; var flashUsed: Bool?
+    }
     struct VideoDetails: Codable, Hashable { var width: Int?; var height: Int?; var durationMillis: String? }
     var id: String
     var name: String
@@ -135,6 +139,19 @@ struct DriveFile: Codable, Identifiable, Hashable {
     var resourceKey: String?
     var capabilities: Capabilities?
     var webViewLink: String?
+    // Whether other people can open it, and whether Zefi added it.
+    var shared: Bool?
+    var isAppAuthorized: Bool?
+    var folderColorRgb: String?
+    // Zefi's own folder icon. Drive has none, so it is kept where only Zefi reads it.
+    var appProperties: [String:String]?
+    var symbol: String? { appProperties?["zefiSymbol"].flatMap { name in Self.folderSymbols.contains { $0.key == name } ? name : nil } }
+    static let folderSymbols: KeyValuePairs<String,String> = ["photo":"Photos","film":"Videos","music.note":"Music","doc.text":"Documents","briefcase":"Work","camera":"Camera","airplane":"Travel","house":"Home","heart":"Favourites","star":"Starred","book":"Reading","graduationcap":"School","gamecontroller":"Games","cart":"Shopping","person.2":"People"]
+    // Google's folder colours, used until Drive has listed its own.
+    static let palette = ["#ac725e","#d06b64","#f83a22","#fa573c","#ff7537","#ffad46","#42d692","#16a765","#7bd148","#b3dc6c","#fbe983","#fad165","#92e1c0","#9fe1e7","#9fc6e7","#4986e7","#9a9cff","#b99aff","#8f8f8f","#cabdbf","#cca6ac","#f691b2","#cd74e6","#a47ae2"]
+    // Google's grey for folders without a chosen colour. Zefi shows those as macOS does.
+    static let usualColor = "#8f8f8f"
+    var color: String? { folderColorRgb.flatMap { $0.lowercased() == Self.usualColor ? nil : $0.lowercased() } }
     var imageMediaMetadata: ImageDetails?
     var videoMediaMetadata: VideoDetails?
     var isFolder: Bool { mimeType == "application/vnd.google-apps.folder" }
@@ -151,7 +168,7 @@ struct DriveFile: Codable, Identifiable, Hashable {
     }
 }
 struct DriveList: Codable { var nextPageToken: String?; var files: [DriveFile] }
-struct DriveAbout: Codable { struct User: Codable { var displayName: String?; var emailAddress: String?; var photoLink: String? }; var user: User?; var storageQuota: DriveStorage? }
+struct DriveAbout: Codable { struct User: Codable { var displayName: String?; var emailAddress: String?; var photoLink: String? }; var user: User?; var storageQuota: DriveStorage?; var folderColorPalette: [String]? }
 // Google leaves out the limit for accounts with unlimited storage.
 struct DriveStorage: Codable, Equatable {
     var limit: String?
@@ -170,6 +187,9 @@ struct DriveStorage: Codable, Equatable {
     @Published private(set) var name = ""
     @Published private(set) var photo: NSImage?
     @Published private(set) var storage: DriveStorage?
+    // The colours Google offers for folders.
+    private(set) var folderColors: [String] = []
+    var palette: [String] { (folderColors.isEmpty ? DriveFile.palette : folderColors).filter { $0.lowercased() != DriveFile.usualColor } }
     @Published var error: String?
     private var callback: OAuthCallback?
     private var refreshTask: Task<StoredToken, Error>?
@@ -180,7 +200,7 @@ struct DriveStorage: Codable, Equatable {
     // Seconds to wait before retry n (from zero): 2, 4, 8, 16, then 32.
     let retryDelay: (Int) -> Double
     static let expiredMessage = "Your Google session has expired. Sign in again to continue."
-    static let fileFields = "id,name,mimeType,size,modifiedTime,md5Checksum,thumbnailLink,resourceKey,capabilities(canDownload,canAddChildren),webViewLink,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)"
+    static let fileFields = "id,name,mimeType,size,modifiedTime,md5Checksum,thumbnailLink,resourceKey,capabilities(canDownload,canAddChildren,canMoveItemWithinDrive,canShare,canEdit),webViewLink,shared,isAppAuthorized,folderColorRgb,appProperties,imageMediaMetadata(width,height,time,cameraMake,cameraModel,lens,exposureTime,aperture,focalLength,isoSpeed,exposureBias,flashUsed),videoMediaMetadata(width,height,durationMillis)"
     nonisolated static func bundledClient() -> OAuthClient? {
         guard let url = Bundle.main.url(forResource:"ZefiOAuthClient",withExtension:"json"),
               let data = try? Data(contentsOf:url),
@@ -200,9 +220,13 @@ struct DriveStorage: Codable, Equatable {
         if token != nil { Task { await self.loadAccount() } }
     }
     var connected: Bool { token != nil }
-    // Everyone starts read-only. This second permission is requested only when someone first adds a file.
-    static let readScope = "https://www.googleapis.com/auth/drive.readonly", addScope = "https://www.googleapis.com/auth/drive.file"
-    var canAdd: Bool { token?.scope?.split(separator:" ").contains(Substring(Self.addScope)) == true }
+    // Everyone starts read-only. The second permission is requested only when someone first adds a file,
+    // and full access only when someone first moves a file that Zefi did not add.
+    enum Access { case read, add, move }
+    static let readScope = "https://www.googleapis.com/auth/drive.readonly", addScope = "https://www.googleapis.com/auth/drive.file", moveScope = "https://www.googleapis.com/auth/drive"
+    private func granted(_ scope: String) -> Bool { token?.scope?.split(separator:" ").contains(Substring(scope)) == true }
+    var canMoveAnything: Bool { granted(Self.moveScope) }
+    var canAdd: Bool { granted(Self.addScope) || canMoveAnything }
     func importClient(_ url: URL) throws {
         guard !hasBundledClient else { throw ZefiError("This build already has a dedicated Google sign-in client.") }
         let configuration = try JSONDecoder().decode(OAuthFile.self, from: Data(contentsOf: url)).installed
@@ -226,7 +250,7 @@ struct DriveStorage: Codable, Equatable {
         guard signingIn else { return }
         signInAttempt = nil; callback?.cancel(); callback = nil; signingIn = false
     }
-    func signIn(adding: Bool = false) {
+    func signIn(_ access: Access = .read) {
         guard let client, !signingIn else { return }
         signingIn = true; error = nil
         // A cancelled attempt must not open a browser, report an error or connect later.
@@ -236,11 +260,13 @@ struct DriveStorage: Codable, Equatable {
         let callback = OAuthCallback(); self.callback = callback
         var redirect = ""
         let hint = connected ? email : ""
+        // Refusing full access must not lose the permission to add files.
+        let scopes = [Self.readScope] + (access == .add || (access == .move && canAdd) ? [Self.addScope] : []) + (access == .move ? [Self.moveScope] : [])
         do {
             try callback.start(state: state, ready: { port in
                 redirect = "http://127.0.0.1:\(port)/"
                 var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-                components.queryItems = ["client_id":client.client_id,"redirect_uri":redirect,"response_type":"code","scope":adding ? Self.readScope + " " + Self.addScope : Self.readScope,"code_challenge":challenge,"code_challenge_method":"S256","state":state,"access_type":"offline","prompt":"consent"].map { URLQueryItem(name: $0.key, value: $0.value) }
+                components.queryItems = ["client_id":client.client_id,"redirect_uri":redirect,"response_type":"code","scope":scopes.joined(separator:" "),"code_challenge":challenge,"code_challenge_method":"S256","state":state,"access_type":"offline","prompt":"consent"].map { URLQueryItem(name: $0.key, value: $0.value) }
                 if hint.contains("@") { components.queryItems?.append(URLQueryItem(name:"login_hint",value:hint)) }
                 if let url = components.url { Task { @MainActor in if self.signInAttempt == attempt { self.openURL(url) } } }
             }, result: { result in
@@ -252,7 +278,8 @@ struct DriveStorage: Codable, Equatable {
                         let token = try await self.exchange(["code":code,"code_verifier":verifier,"redirect_uri":redirect,"grant_type":"authorization_code"], client: client)
                         guard self.signInAttempt == attempt else { return }
                         try self.store(token, existingRefresh: nil, client: client, newSignIn: true)
-                        if adding && !self.canAdd { self.error = "Google did not give Zefi permission to add files. Try again and tick that box on Google’s page." }
+                        if access == .move && !self.canMoveAnything { self.error = "Google did not give Zefi permission to move files. Try again and tick that box on Google’s page." }
+                        if access == .add && !self.canAdd { self.error = "Google did not give Zefi permission to add files. Try again and tick that box on Google’s page." }
                         await self.loadAccount()
                     } catch { if self.signInAttempt == attempt { self.error = error.localizedDescription } }
                 }
@@ -353,8 +380,8 @@ struct DriveStorage: Codable, Equatable {
     }
     private func clearAccount() { email = ""; name = ""; photo = nil; storage = nil }
     func loadAccount() async {
-        guard let data = try? await request(path:"about", query:[.init(name:"fields",value:"user(displayName,emailAddress,photoLink),storageQuota(limit,usage)")]), let about = try? JSONDecoder().decode(DriveAbout.self, from:data), let user = about.user, connected else { return }
-        email = user.emailAddress ?? user.displayName ?? "Google Drive"; name = user.displayName ?? ""; storage = about.storageQuota
+        guard let data = try? await request(path:"about", query:[.init(name:"fields",value:"user(displayName,emailAddress,photoLink),storageQuota(limit,usage),folderColorPalette")]), let about = try? JSONDecoder().decode(DriveAbout.self, from:data), let user = about.user, connected else { return }
+        email = user.emailAddress ?? user.displayName ?? "Google Drive"; name = user.displayName ?? ""; storage = about.storageQuota; folderColors = about.folderColorPalette ?? []
         // The photo is public, so it is requested without the access token, and only from Google.
         // Google's links end in a pixel size; ask for one that stays sharp in Settings.
         let link = user.photoLink?.replacingOccurrences(of:"=s[0-9]+$",with:"=s128",options:.regularExpression)

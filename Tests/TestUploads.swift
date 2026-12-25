@@ -93,10 +93,10 @@ extension ReliabilityTests {
         _ = try await drive.accessToken(force:true)
         try expect(drive.canAdd && vault.store.value("token",as:StoredToken.self)?.scope?.contains(DriveService.addScope) == true,"Refreshing lost the add permission")
         // Signing in asks for reading only; adding asks for exactly one more permission.
-        for (adding,expected) in [(false,DriveService.readScope),(true,DriveService.readScope + " " + DriveService.addScope)] {
+        for (access,expected) in [(DriveService.Access.read,DriveService.readScope),(.add,DriveService.readScope + " " + DriveService.addScope),(.move,DriveService.readScope + " " + DriveService.moveScope)] {
             var opened: URL?
             let fresh = service(MemoryVault(),bundled:clientA) { opened = $0 }
-            fresh.signIn(adding:adding); try await wait("browser") { opened != nil }
+            fresh.signIn(access); try await wait("browser") { opened != nil }
             let scope = URLComponents(url:opened!,resolvingAgainstBaseURL:false)!.queryItems!.first { $0.name == "scope" }!.value
             fresh.cancelSignIn(); try expect(scope == expected,"Wrong permission requested")
         }

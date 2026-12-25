@@ -141,7 +141,7 @@ extension ReliabilityTests {
         let base = downloads.directory
         try expect(Set(downloads.jobs.map { String($0.path.dropFirst(base.count)) }) == ["/Trip/Day 1/deep.bin","/Trip/one.bin","/Trip/two.bin"],"Wrong files: \(downloads.jobs.map(\.path))")
         try expect(keys.value == 2,"The shared folder's key was not sent with every page")
-        try expect(downloads.toast?.contains("3 files") == true && downloads.toast?.contains("3 unsupported") == true,"Wrong summary: \(downloads.toast ?? "none")")
+        try expect(downloads.recentJobs.count == 3 && downloads.toast?.contains("3 items skipped") == true,"Wrong summary: \(downloads.toast ?? "none")")
         try await wait("files") { downloads.jobs.allSatisfy { $0.status == .completed } }
         for job in downloads.jobs { try expect(try Data(contentsOf:job.destination) == ten,"\(job.path) is wrong") }
     }
@@ -215,7 +215,7 @@ extension ReliabilityTests {
         let downloads = manager(drive,"copies"); await downloads.enqueue([file("a.bin")])
         try await wait("first") { downloads.jobs[0].status == .completed }
         try Data("edited".utf8).write(to:downloads.jobs[0].destination)
-        await downloads.enqueue([file("a.bin"),file("a.bin")])
+        await downloads.enqueue([file("a.bin"),file("a.bin")]); try expect(downloads.jobs.count == 1 && downloads.repeats != nil,"A repeat did not ask"); downloads.downloadAgain(downloads.repeats!)
         try expect(downloads.jobs.count == 2,"A duplicate was queued")
         try await wait("second") { downloads.jobs[1].status == .completed }
         try expect(try Data(contentsOf:downloads.jobs[0].destination) == Data("edited".utf8) && downloads.jobs[1].path.hasSuffix("a (2).bin"),"The first copy was replaced")

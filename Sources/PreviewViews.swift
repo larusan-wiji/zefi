@@ -19,7 +19,7 @@ struct PreviewView: View {
             .background(.quaternary.opacity(0.35))
             .overlay(alignment:.leading) { arrow("chevron.left","Previous file",-1) }
             .overlay(alignment:.trailing) { arrow("chevron.right","Next file",1) }
-            if showDetails, let file = preview.item?.file { Divider(); PreviewDetails(services:services,file:file).frame(width:250) }
+            if showDetails, let file = preview.item?.file { Divider(); PreviewDetails(services:services,file:file,preview:preview).frame(width:250) }
         }
         .background { ArrowKeys { preview.step($0) } }
     }
@@ -56,16 +56,62 @@ struct PreviewView: View {
 private struct PreviewDetails: View {
     let services: Services
     var file: DriveFile
+    @ObservedObject var preview: PreviewModel
     var body: some View {
+        let facts = MediaFacts(file).adding(preview.item.flatMap { preview.facts[$0.id] })
         ScrollView {
-            VStack(alignment:.leading,spacing:14) {
-                line("Kind",file.kindName)
-                if file.bytes != nil { line("Size",bytes(file.bytes)) }
-                if let value = file.dimensions { line("Dimensions",value) }
-                if let value = file.duration { line("Length",value) }
-                if let value = file.modified { line("Modified",value.formatted(date:.long,time:.shortened)) }
-                if file.webViewLink != nil { Button("Open in Google Drive"){services.openInDrive(file)}.buttonStyle(.link).padding(.top,4) }
+            VStack(alignment:.leading,spacing:18) {
+                if facts.hasCamera { camera(facts) }
+                if facts.video != nil || facts.audio != nil || facts.frameRate != nil {
+                    section(file.mimeType.hasPrefix("audio/") ? "Audio" : "Video") {
+                        if let value = facts.resolution { line("Resolution",value) }
+                        if let value = facts.video { line(file.mimeType.hasPrefix("audio/") ? "Format" : "Codec",value + (facts.colour.map { " · \($0)" } ?? "")) }
+                        if let value = facts.frameRate { line("Frame rate",value) }
+                        if let value = facts.bitRate { line("Bit rate",value) }
+                        if let value = file.duration { line("Length",value) }
+                        if let value = facts.audio { line("Audio",value) }
+                    }
+                }
+                section(facts.hasCamera || facts.video != nil || facts.audio != nil ? "File" : nil) {
+                    line("Kind",file.kindName)
+                    if file.bytes != nil { line("Size",bytes(file.bytes)) }
+                    if facts.video == nil && facts.audio == nil, let value = facts.resolution ?? file.dimensions { line(file.mimeType.hasPrefix("image/") ? "Resolution" : "Dimensions",value) }
+                    if facts.video == nil && facts.audio == nil, let value = file.duration { line("Length",value) }
+                    if let value = facts.taken { line("Taken",value.formatted(date:.long,time:.shortened)) }
+                    if let value = file.modified { line("Modified",value.formatted(date:.long,time:.shortened)) }
+                }
+                if file.webViewLink != nil { Button("Open in Google Drive"){services.openInDrive(file)}.buttonStyle(.link) }
             }.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+    // Like Photos: the camera, its lens, and the exposure in one row.
+    private func camera(_ facts: MediaFacts) -> some View {
+        VStack(alignment:.leading,spacing:0) {
+            VStack(alignment:.leading,spacing:3) {
+                HStack(spacing:6) { Image(systemName:"camera").foregroundStyle(.secondary).accessibilityHidden(true); Text(facts.camera ?? "Camera").fontWeight(.semibold).lineLimit(2) }
+                if let lens = facts.lens { Text(lens).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+                if let resolution = facts.resolution { Text(resolution).font(.callout).foregroundStyle(.secondary) }
+            }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
+            if !facts.exposure.isEmpty {
+                Divider()
+                HStack(spacing:0) {
+                    ForEach(Array(facts.exposure.enumerated()),id:\.offset) { n,value in
+                        if n > 0 { Divider().frame(height:14) }
+                        Text(value).font(.callout).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth:.infinity)
+                    }
+                }.padding(.vertical,8).padding(.horizontal,4)
+            }
+            if let flash = facts.flash { Divider(); Text("Flash " + flash.lowercased()).font(.callout).foregroundStyle(.secondary).padding(.horizontal,12).padding(.vertical,7) }
+        }
+        .background(.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .overlay { RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(.primary.opacity(0.1),lineWidth:0.5) }
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(([facts.camera,facts.lens,facts.resolution] + facts.exposure.map { Optional($0) } + [facts.flash.map { "Flash " + $0.lowercased() }]).compactMap { $0 }.joined(separator:", "))
+    }
+    @ViewBuilder private func section<Content: View>(_ title: String?,@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment:.leading,spacing:12) {
+            if let title { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
+            content()
         }
     }
     private func line(_ name: String,_ value: String) -> some View {
