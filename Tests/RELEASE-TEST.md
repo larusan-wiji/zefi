@@ -1,6 +1,6 @@
 # Zefi release test
 
-Version 0.2.0 (build 3), tested 25 December 2026 on macOS 27.2, Apple silicon.
+Version 0.3.0 (build 4), tested 25 December 2026 on macOS 27.2, Apple silicon.
 
 **56 backend checks, 131 window checks in dark and again in light, and 7 package checks. All pass.**
 
