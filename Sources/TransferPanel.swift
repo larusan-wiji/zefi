@@ -18,13 +18,13 @@ struct TransferPanel: View {
             LazyVStack(alignment:.leading,spacing:8) {
                 if hasDown {
                     if both { section("Downloads") }
-                    if !down.open.isEmpty { summary([bytes(down.received) + " of " + bytes(down.total),down.speed > 0 ? bytes(Int64(down.speed)) + "/s" : nil,down.seconds.flatMap(timeLeft)],down.open.count + down.saved.count > 1 && down.total > 0 ? Double(down.received)/Double(down.total) : nil,paused:down.paused,"All downloads") }
-                    group(nil,down.attention,true); group("Up next",down.waiting,true); group("Saved",down.saved,!(down.attention + down.waiting).isEmpty)
+                    if !down.open.isEmpty { summary([String(localized:"\(bytes(down.received)) of \(bytes(down.total))"),down.speed > 0 ? bytes(Int64(down.speed)) + "/s" : nil,down.seconds.flatMap(timeLeft)],down.open.count + down.saved.count > 1 && down.total > 0 ? Double(down.received)/Double(down.total) : nil,paused:down.paused,"All downloads") }
+                    group(nil,down.attention,true); group(String(localized:"Up next"),down.waiting,true); group(String(localized:"Saved"),down.saved,!(down.attention + down.waiting).isEmpty)
                 }
                 if up.count > 0 {
                     if both { section("Uploads").padding(.top,10) }
                     if !up.open.isEmpty { summary([up.amount,up.seconds.flatMap(timeLeft)],up.count > 1 ? up.progress : nil,paused:up.paused,"All uploads") }
-                    group(nil,up.attention,true); group("Up next",up.waiting,true); group("Added",up.added,up.added.count < up.count)
+                    group(nil,up.attention,true); group(String(localized:"Up next"),up.waiting,true); group(String(localized:"Added"),up.added,up.added.count < up.count)
                 }
             }.padding(.horizontal,12).padding(.top,4).padding(.bottom,12)
         }
@@ -46,10 +46,9 @@ struct TransferPanel: View {
     }
     private func title(_ up: UploadSummary,_ down: DownloadSummary) -> some View {
         let open = up.open.count + down.open.count, failed = up.failed.count + down.failed.count
-        func items(_ n: Int) -> String { "\(n) item\(n == 1 ? "" : "s")" }
         let paused = (up.open.isEmpty || up.paused) && (down.open.isEmpty || down.paused)
-        let text = open > 0 ? (paused ? "Paused" : (up.open.isEmpty ? "Downloading " : down.open.isEmpty ? "Uploading " : "Transferring ") + items(open))
-            : failed == 0 ? "All done" : items(failed) + (up.failed.isEmpty ? " not saved" : down.failed.isEmpty ? " not added" : " failed")
+        let text = open > 0 ? (paused ? String(localized:"Paused") : up.open.isEmpty ? String(localized:"Downloading \(open) items") : down.open.isEmpty ? String(localized:"Uploading \(open) items") : String(localized:"Transferring \(open) items"))
+            : failed == 0 ? String(localized:"All done") : up.failed.isEmpty ? String(localized:"\(failed) items not saved") : down.failed.isEmpty ? String(localized:"\(failed) items not added") : String(localized:"\(failed) items failed")
         return HStack(spacing:6) {
             if open == 0 { Image(systemName:failed == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(failed == 0 ? .green : .orange).accessibilityHidden(true) }
             Text(text).font(.headline).monospacedDigit().lineLimit(1)
@@ -67,8 +66,8 @@ struct TransferPanel: View {
             Button { uploads.resumeAll(.failed); manager.resume(Set(down.failed.map(\.id))) } label: { Label("Try All Again",systemImage:"arrow.clockwise") }.help("Try all again").disabled(!drive.connected)
         }
     }
-    private func section(_ name: String) -> some View { Text(name).font(.headline).padding(.leading,2).accessibilityAddTraits(.isHeader) }
-    private func summary(_ words: [String?],_ progress: Double?,paused: Bool,_ name: String) -> some View {
+    private func section(_ name: LocalizedStringKey) -> some View { Text(name).font(.headline).padding(.leading,2).accessibilityAddTraits(.isHeader) }
+    private func summary(_ words: [String?],_ progress: Double?,paused: Bool,_ name: LocalizedStringKey) -> some View {
         VStack(alignment:.leading,spacing:8) {
             if let progress { ProgressView(value:min(1,progress)).tint(paused ? .gray : .accentColor).accessibilityLabel(name) }
             Text(words.compactMap { $0 }.joined(separator:" · ")).font(.callout).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
@@ -140,15 +139,16 @@ private struct DownloadRow: View {
         }
     }
     private var detail: String {
-        let percent = "\(Int(job.progress*100))% of \(bytes(job.total))"
+        // Google does not say how large an exported Doc will be, so it shows what has arrived.
+        let percent = job.total == nil ? bytes(job.received) : String(localized:"\(Int(job.progress*100))% of \(bytes(job.total))")
         switch job.status {
-        case .queued: return bytes(job.total)
-        case .retrying: return "Trying again soon"
+        case .queued: return job.sizeOrFormat
+        case .retrying: return String(localized:"Trying again soon")
         // The play button already says that it is paused.
-        case .paused: return job.error ?? (job.received > 0 ? percent : bytes(job.total))
-        case .failed: return job.error ?? "The download failed."
-        case .completed: return "In \(folderName(job.destination.deletingLastPathComponent().path))"
-        case .downloading: return job.received == 0 ? "Starting" : percent
+        case .paused: return job.error ?? (job.received > 0 ? percent : job.sizeOrFormat)
+        case .failed: return job.error ?? String(localized:"The download failed.")
+        case .completed: return String(localized:"In \(folderName(job.destination.deletingLastPathComponent().path))")
+        case .downloading: return job.received == 0 ? String(localized:"Starting") : percent
         }
     }
 }
@@ -171,15 +171,15 @@ private struct UploadRow: View {
         }
     }
     private var detail: String {
-        let percent = "\(Int(job.progress*100))%"
+        let percent = String(localized:"\(Int(job.progress*100))% of \(bytes(job.total))")
         switch job.status {
-        case .waiting: return job.isFolder ? "Folder" : bytes(job.total)
-        case .retrying: return job.sent > 0 ? "\(percent) · Trying again soon" : "Trying again soon"
+        case .waiting: return job.isFolder ? String(localized:"Folder") : bytes(job.total)
+        case .retrying: return job.sent > 0 ? String(localized:"\(Int(job.progress*100))% · Trying again soon") : String(localized:"Trying again soon")
         // The play button already says that it is paused.
-        case .paused: return job.sent > 0 ? "\(percent) of \(bytes(job.total))" : job.isFolder ? "Folder" : bytes(job.total)
-        case .failed: return job.error ?? "The upload failed."
-        case .completed: return job.isFolder ? "Folder created" : "In \(job.folder?.name ?? Place.drive.title)"
-        case .uploading: return job.isFolder ? "Creating folder" : job.sent > 0 ? "\(percent) of \(bytes(job.total))" : "Starting"
+        case .paused: return job.sent > 0 ? percent : job.isFolder ? String(localized:"Folder") : bytes(job.total)
+        case .failed: return job.error ?? String(localized:"The upload failed.")
+        case .completed: return job.isFolder ? String(localized:"Folder created") : String(localized:"In \(job.folder?.name ?? Place.drive.title)")
+        case .uploading: return job.isFolder ? String(localized:"Creating folder") : job.sent > 0 ? percent : String(localized:"Starting")
         }
     }
 }
@@ -211,6 +211,6 @@ struct TransfersButton: View {
             }.labelStyle(.iconOnly)
         }
         .help(open ? (running ? "Hide transfers. They keep going." : "Hide transfers") : "Show downloads and uploads")
-        .accessibilityValue(running ? (paused ? "Paused" : "\(Int(progress*100)) percent") : failed > 0 ? "\(failed) failed" : "All done")
+        .accessibilityValue(running ? (paused ? String(localized:"Paused") : String(localized:"\(Int(progress*100)) percent")) : failed > 0 ? String(localized:"\(failed) failed") : String(localized:"All done"))
     }
 }

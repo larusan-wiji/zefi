@@ -3,8 +3,8 @@ import SwiftUI
 func timeLeft(_ seconds: Double) -> String? {
     guard seconds.isFinite, seconds > 0, seconds < 8_640_000 else { return nil }
     let s = Int(seconds.rounded(.up))
-    if s >= 3600 { return "\(s/3600) hr \(s%3600/60) min left" }
-    return s >= 60 ? "\(s/60) min left" : "\(s) sec left"
+    if s >= 3600 { return String(localized:"\(s/3600) hr \(s%3600/60) min left") }
+    return s >= 60 ? String(localized:"\(s/60) min left") : String(localized:"\(s) sec left")
 }
 // A lazy list keeps a stale row when the same ID moves to another group, so each group has its own IDs.
 private extension DownloadJob { var listID: String { (status == .completed ? "done-" : status == .failed ? "failed-" : "") + id.uuidString } }
@@ -17,12 +17,12 @@ struct DownloadsView: View {
     var body: some View {
         let failed = manager.jobs.filter { $0.status == .failed }, done = manager.jobs.filter { $0.status == .completed }.reversed() as [DownloadJob]
         let open = manager.jobs.filter { $0.status != .failed && $0.status != .completed }
-        if manager.jobs.isEmpty { EmptyState(badge:"arrow.down",title:"No downloads yet",message:"Files you download from Drive appear here.") }
+        if manager.jobs.isEmpty { EmptyState(badge:"arrow.down",title:String(localized:"No downloads yet"),message:String(localized:"Files you download from Drive appear here.")) }
         else {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:0) {
                     if !open.isEmpty {
-                        header("In progress",summary(open)) {
+                        header(String(localized:"In progress"),summary(open)) {
                             // For a single file, its own buttons are enough.
                             if open.count == 1 { EmptyView() }
                             else if open.contains(where:{$0.status != .paused}) { Button("Pause All"){manager.pauseAll()} }
@@ -31,11 +31,11 @@ struct DownloadsView: View {
                         ForEach(open,id:\.listID) { row($0) }
                     }
                     if !failed.isEmpty {
-                        header("Failed","") { if failed.count > 1 { Button("Try All Again"){manager.resume(Set(failed.map(\.id)))}.disabled(!drive.connected) } }
+                        header(String(localized:"Failed"),"") { if failed.count > 1 { Button("Try All Again"){manager.resume(Set(failed.map(\.id)))}.disabled(!drive.connected) } }
                         ForEach(failed,id:\.listID) { row($0) }
                     }
                     if !done.isEmpty {
-                        header("Completed","") { Button("Clear List"){manager.clearCompleted()}.help("Your downloaded files stay on this Mac") }
+                        header(String(localized:"Completed"),"") { Button("Clear List"){manager.clearCompleted()}.help("Your downloaded files stay on this Mac") }
                         ForEach(done,id:\.listID) { row($0) }
                     }
                 }.padding(.horizontal,20).padding(.bottom,20)
@@ -63,13 +63,14 @@ struct DownloadsView: View {
     private func remove(_ job: DownloadJob) { if job.status == .completed || job.received == 0 { manager.remove(job.id) } else { removing = job } }
     // One line says everything about a transfer, so the bar and buttons don't repeat it.
     private func detail(_ job: DownloadJob) -> String {
-        let amount = "\(bytes(job.received)) of \(bytes(job.total))"
+        // Google does not say how large an exported Doc will be, so it shows what has arrived.
+        let amount = job.total == nil ? bytes(job.received) : String(localized:"\(bytes(job.received)) of \(bytes(job.total))")
         switch job.status {
         case .completed: return "\(bytes(job.total)) · \(folderName(job.destination.deletingLastPathComponent().path))"
-        case .queued: return job.received > 0 ? "Waiting · \(amount)" : "Waiting · \(bytes(job.total))"
-        case .paused: return (job.error.map { $0 + " " } ?? "") + "Paused · \(amount)"
-        case .retrying: return "Trying again soon · \(amount)"
-        case .failed: return job.error ?? "The download failed."
+        case .queued: return String(localized:"Waiting · \(job.received > 0 && job.total != nil ? amount : job.sizeOrFormat)")
+        case .paused: return (job.error.map { $0 + " " } ?? "") + String(localized:"Paused · \(amount)")
+        case .retrying: return String(localized:"Trying again soon · \(amount)")
+        case .failed: return job.error ?? String(localized:"The download failed.")
         case .downloading:
             guard let speed = manager.speeds[job.id], speed > 0 else { return amount }
             return [amount,"\(bytes(Int64(speed)))/s",job.total.flatMap { timeLeft(Double($0-job.received)/speed) }].compactMap { $0 }.joined(separator:" · ")
@@ -100,7 +101,7 @@ struct DownloadsView: View {
             Divider().padding(.leading,78)
         }
     }
-    private func button(_ icon: String,_ name: String,_ run: @escaping () -> Void) -> some View {
+    private func button(_ icon: String,_ name: LocalizedStringKey,_ run: @escaping () -> Void) -> some View {
         RowButton(icon:icon,name:name,run:run)
     }
 }

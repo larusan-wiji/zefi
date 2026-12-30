@@ -9,7 +9,7 @@ struct MoveRequest: Identifiable {
     let source, destination: DriveFile?
     // The account that asked. Approving on Google's page may switch to another one, which must not continue this.
     let account: String
-    var what: String { files.count == 1 ? "“\(files[0].name)”" : "\(files.count) items" }
+    var what: String { files.count == 1 ? "“\(files[0].name)”" : String(localized:"\(files.count) items") }
     var place: String { destination.map { "“\($0.name)”" } ?? Place.drive.title }
     // Dropping something private into a shared folder shows it to everyone who can open that folder.
     var shares: Bool { destination?.shared == true && files.contains { $0.shared != true } }
@@ -27,8 +27,8 @@ extension DriveService {
     }
     nonisolated static func isRefusal(_ error: Error) -> Bool { [403,404].contains((error as? TransferError)?.status) && (error as? TransferError)?.retry == false }
     nonisolated static func explainMove(_ error: Error,_ file: DriveFile) -> String {
-        if (error as? TransferError)?.reason == "teamDrivesFolderMoveInNotSupported" { return "Google doesn’t let folders move from My Drive into a shared drive." }
-        return isRefusal(error) ? "You don’t have permission to move “\(file.name)” there." : error.localizedDescription
+        if (error as? TransferError)?.reason == "teamDrivesFolderMoveInNotSupported" { return String(localized:"Google doesn’t let folders move from My Drive into a shared drive.") }
+        return isRefusal(error) ? String(localized:"You don’t have permission to move “\(file.name)” there.") : error.localizedDescription
     }
 }
 @MainActor final class MoveManager: ObservableObject {
@@ -73,13 +73,13 @@ extension DriveService {
     func run(_ request: MoveRequest) {
         asking = nil
         guard drive.connected, request.account == drive.email else { return }
-        perform(request,name:"Moving \(request.what) to \(request.place)…") { _ in request.destination?.id ?? "root" }
+        perform(request,name:String(localized:"Moving \(request.what) to \(request.place)…")) { _ in request.destination?.id ?? "root" }
     }
     func undo() {
         guard let done = last, drive.connected, done.request.account == drive.email else { return }
         last = nil
         let back = MoveRequest(files:done.request.files,source:done.request.destination,destination:done.request.source,account:done.request.account)
-        perform(back,name:"Moving \(back.what) back…",undoing:true) { done.parents[$0.id]?.first ?? "root" }
+        perform(back,name:String(localized:"Moving \(back.what) back…"),undoing:true) { done.parents[$0.id]?.first ?? "root" }
     }
     func forget() { generation = UUID(); endDrag(); last = nil; notice = nil; asking = nil }
     private func perform(_ request: MoveRequest,name: String,undoing: Bool = false,to parent: @escaping (DriveFile) -> String) {
@@ -110,13 +110,13 @@ extension DriveService {
             if !refused.isEmpty { browser.put(refused.map(\.0),into:request.source) }
             if !moved.isEmpty, !undoing { last = Done(request:MoveRequest(files:moved,source:request.source,destination:request.destination,account:request.account),parents:parents) }
             guard let first = refused.first else {
-                notice = .moved(undoing ? "Moved \(request.what) back" : "Moved \(request.what) to \(request.place)"); return
+                notice = .moved(undoing ? String(localized:"Moved \(request.what) back") : String(localized:"Moved \(request.what) to \(request.place)")); return
             }
             // Items Zefi added can still sit in folders that only full access may change.
             if !undoing, !drive.canMoveAnything, refused.allSatisfy({ DriveService.isRefusal($0.1) }) {
                 notice = nil; asking = MoveRequest(files:refused.map(\.0),source:request.source,destination:request.destination,account:request.account); return
             }
-            notice = .failed((request.files.count > 1 ? "\(refused.count) of \(request.files.count) items couldn’t be moved. " : "") + DriveService.explainMove(first.1,first.0))
+            notice = .failed((request.files.count > 1 ? String(localized:"\(refused.count) of \(request.files.count) items couldn’t be moved.") + " " : "") + DriveService.explainMove(first.1,first.0))
         }
     }
 }

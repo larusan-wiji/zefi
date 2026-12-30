@@ -68,7 +68,7 @@ extension ReliabilityTests {
         downloads.clearCompleted(); downloads.hide(); downloads.local.save()
         // The mark survives clearing the list and a relaunch.
         let folder = downloads.directory, again = manager(drive,"local"); try expect(again.jobs.isEmpty,"The list was not cleared")
-        guard case .current(let path) = again.local.copy(of:one,in:"/nowhere") else { throw ZefiError("A downloaded file was forgotten") }
+        guard case .current(let path) = again.local.copy(of:one,in:"/nowhere") else { throw ZefiError(verbatim:"A downloaded file was forgotten") }
         await again.enqueue([one]); try expect(again.jobs.isEmpty && again.repeats?.files.count == 1 && again.toast == nil,"A repeat download did not ask")
         again.repeats = nil; try expect(again.jobs.isEmpty,"Skipping downloaded anyway")
         await again.enqueue([one,file("b.bin",id:"2")]); try expect(again.jobs.map(\.file.id) == ["2"] && again.repeats?.files.count == 1,"A new file waited for the question")
@@ -76,7 +76,7 @@ extension ReliabilityTests {
         try expect(again.jobs.last!.path.hasSuffix("a (2).bin") && FileManager.default.fileExists(atPath:path),"The first copy was replaced")
         // A file changed in Drive downloads without asking. A deleted one is no longer marked.
         var newer = one; newer.modifiedTime = "2026-02-02T00:00:00Z"; newer.size = "11"
-        guard case .outdated = again.local.copy(of:newer,in:folder) else { throw ZefiError("A changed file looks up to date") }
+        guard case .outdated = again.local.copy(of:newer,in:folder) else { throw ZefiError(verbatim:"A changed file looks up to date") }
         try FileManager.default.removeItem(atPath:again.jobs.last!.path); try FileManager.default.removeItem(atPath:path); try expect(again.local.copy(of:one,in:folder) == nil,"A deleted file is still marked")
         // A file that arrived another way counts when its name and size match.
         try Data(count:10).write(to:URL(fileURLWithPath:folder + "/c.bin")); try expect(again.local.copy(of:file("c.bin",id:"3"),in:folder) != nil && again.local.copy(of:file("c.bin",id:"3",size:9),in:folder) == nil,"A matching file was missed")

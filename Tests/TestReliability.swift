@@ -30,7 +30,7 @@ final class Counter: @unchecked Sendable {
     var failing: Set<String> = []
     var store: CredentialStore {
         CredentialStore(load:{ key in MainActor.assumeIsolated { self.items[key] } },
-                        save:{ key,data in try MainActor.assumeIsolated { if self.failing.contains(key) { throw ZefiError("Simulated Keychain failure") }; self.items[key] = data } },
+                        save:{ key,data in try MainActor.assumeIsolated { if self.failing.contains(key) { throw ZefiError(verbatim:"Simulated Keychain failure") }; self.items[key] = data } },
                         remove:{ key in MainActor.assumeIsolated { self.items[key] = nil } })
     }
 }
@@ -38,10 +38,10 @@ final class Counter: @unchecked Sendable {
     let root: URL
     let clientA = OAuthClient(client_id:"a.apps.googleusercontent.com",client_secret:"test")
     let clientB = OAuthClient(client_id:"b.apps.googleusercontent.com",client_secret:"test")
-    func expect(_ condition: Bool,_ message: String) throws { if !condition { throw ZefiError(message) } }
+    func expect(_ condition: Bool,_ message: String) throws { if !condition { throw ZefiError(verbatim:message) } }
     func wait(_ what: String,_ condition: () -> Bool) async throws {
         for _ in 0..<1000 { if condition() { return }; try await Task.sleep(nanoseconds:10_000_000) }
-        throw ZefiError("Timed out waiting for: " + what)
+        throw ZefiError(verbatim:"Timed out waiting for: " + what)
     }
     func json(_ value: Any,status: Int = 200) -> StubReply { StubReply(status:status,body:try! JSONSerialization.data(withJSONObject:value)) }
     func driveError(_ status: Int,_ reason: String) -> StubReply { json(["error":["code":status,"message":"Simulated","errors":[["reason":reason]]]],status:status) }

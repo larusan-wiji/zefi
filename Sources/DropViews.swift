@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 extension UTType { static let driveItems = UTType(exportedAs:"com.zefi.drive-items") }
 // The folder under the pointer, and what dropping there would do.
 @MainActor final class DropState: ObservableObject {
-    struct Hover: Equatable { let folder: String, text: String, allowed: Bool }
+    struct Hover: Equatable { let folder: String, text: String, allowed: Bool; var move = false }
     @Published private(set) var hover: Hover?
     private var opening: Task<Void,Never>?
     func enter(_ hover: Hover?,open: (() -> Void)?) {
@@ -37,12 +37,12 @@ struct FolderDrop: DropDelegate {
         return isPage ? services.browser.canAddHere : services.browser.allowsAdding(folder)
     }
     private func hover(_ info: DropInfo) -> DropState.Hover? {
-        let allowed = allowed(info), files = moves.dragging, what = files.count == 1 ? "“\(files[0].name)”" : "\(files.count) items"
-        if allowed { return .init(folder:id,text:isMove(info) ? "Move \(what) to \(place)" : "Upload to \(place)",allowed:true) }
+        let allowed = allowed(info), files = moves.dragging, what = files.count == 1 ? "“\(files[0].name)”" : String(localized:"\(files.count) items")
+        if allowed { return .init(folder:id,text:isMove(info) ? String(localized:"Move \(what) to \(place)") : String(localized:"Upload to \(place)"),allowed:true,move:isMove(info)) }
         // Nothing to say about dropping something where it already is, or on itself.
         if isMove(info), files.isEmpty || moves.source?.id == folder?.id || files.contains(where:{ $0.id == folder?.id }) { return nil }
-        if services.browser.allowsAdding(folder), isMove(info) { return isPage ? nil : .init(folder:id,text:"You don’t have permission to move \(what)",allowed:false) }
-        return .init(folder:id,text:isPage && folder == nil ? "Open a folder to add files" : "You can’t add to \(place)",allowed:false)
+        if services.browser.allowsAdding(folder), isMove(info) { return isPage ? nil : .init(folder:id,text:String(localized:"You don’t have permission to move \(what)"),allowed:false) }
+        return .init(folder:id,text:isPage && folder == nil ? String(localized:"Open a folder to add files") : String(localized:"You can’t add to \(place)"),allowed:false)
     }
     func dropEntered(info: DropInfo) {
         let own = isMove(info) && moves.dragging.contains { $0.id == folder?.id }
@@ -105,7 +105,7 @@ private struct DragPreview: View {
     var body: some View {
         HStack(spacing:8) {
             FileIcon(file:file).frame(width:22,height:22)
-            Text(count > 1 ? "\(count) items" : file.name).lineLimit(1).truncationMode(.middle).frame(maxWidth:200,alignment:.leading).fixedSize(horizontal:true,vertical:false)
+            Text(count > 1 ? String(localized:"\(count) items") : file.name).lineLimit(1).truncationMode(.middle).frame(maxWidth:200,alignment:.leading).fixedSize(horizontal:true,vertical:false)
         }.font(.callout.weight(.medium)).padding(.horizontal,12).padding(.vertical,9).background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:9)).overlay { RoundedRectangle(cornerRadius:9).strokeBorder(.quaternary) }
     }
 }
@@ -151,7 +151,7 @@ struct PageDrop: ViewModifier {
 private struct DropMessage: View {
     var hover: DropState.Hover
     var body: some View {
-        Label { Text(hover.text).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName:!hover.allowed ? "nosign" : hover.text.hasPrefix("Move") ? "folder" : "arrow.up") }
+        Label { Text(hover.text).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName:!hover.allowed ? "nosign" : hover.move ? "folder" : "arrow.up") }
             .font(.callout.weight(.semibold)).foregroundStyle(hover.allowed ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).padding(.horizontal,16).padding(.vertical,10)
             .background(hover.allowed ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.regularMaterial),in:Capsule()).overlay { if !hover.allowed { Capsule().strokeBorder(.quaternary) } }
             .shadow(color:.black.opacity(0.2),radius:8,y:3).frame(maxWidth:460)
@@ -164,11 +164,11 @@ struct EmptyFolder: View {
     @ObservedObject var drops: DropState
     var body: some View {
         if !browser.canAddHere {
-            if browser.folder == nil { EmptyState(badge:"person.2.fill",muted:true,title:"Nothing shared yet",message:"Files and folders people share with you will appear here.") }
-            else { EmptyState(badge:"eye.fill",muted:true,title:"This folder is empty",message:"You can view this folder, but only its editors can add files.") }
+            if browser.folder == nil { EmptyState(badge:"person.2.fill",muted:true,title:String(localized:"Nothing shared yet"),message:String(localized:"Files and folders people share with you will appear here.")) }
+            else { EmptyState(badge:"eye.fill",muted:true,title:String(localized:"This folder is empty"),message:String(localized:"You can view this folder, but only its editors can add files.")) }
         } else {
             let hover = drops.hover.flatMap { $0.folder.hasPrefix("page ") && $0.allowed ? $0 : nil }, lit = hover != nil
-            EmptyState(badge:lit ? "arrow.down" : "plus",open:lit,title:hover?.text ?? "This folder is empty",message:lit ? "Let go to drop" : "Drag files or folders here to add them") {
+            EmptyState(badge:lit ? "arrow.down" : "plus",open:lit,title:hover?.text ?? String(localized:"This folder is empty"),message:lit ? String(localized:"Let go to drop") : String(localized:"Drag files or folders here to add them")) {
                 // Stays in place while dragging, so nothing jumps.
                 Button("Choose Files…"){services.add(.files)}.controlSize(.large).opacity(lit ? 0 : 1)
             }
@@ -187,11 +187,11 @@ struct MoveSheet: View {
     var body: some View {
         Group {
             if services.moves.needsAccess(request) && !allowed {
-                AccessRequest(drive:services.drive,why:"Moving files that were already there",cancel:{dismiss()},allowed:{ if request.shares { allowed = true } else { services.moves.run(request) } })
+                AccessRequest(drive:services.drive,why:String(localized:"Moving files that were already there"),cancel:{dismiss()},allowed:{ if request.shares { allowed = true } else { services.moves.run(request) } })
             } else {
                 VStack(alignment:.leading,spacing:14) {
                     Text("Move to a shared folder?").font(.title3.weight(.semibold))
-                    Text("Everyone who can open \(request.place) will be able to see \(request.files.count == 1 ? request.what : "these \(request.files.count) items").").foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Text(request.files.count == 1 ? String(localized:"Everyone who can open \(request.place) will be able to see \(request.what).") : String(localized:"Everyone who can open \(request.place) will be able to see these \(request.files.count) items.")).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     HStack { Spacer(); Button("Cancel"){dismiss()}.keyboardShortcut(.cancelAction); Button("Move"){services.moves.run(request)}.keyboardShortcut(.defaultAction) }
                 }
             }

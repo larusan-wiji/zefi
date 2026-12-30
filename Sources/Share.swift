@@ -13,13 +13,13 @@ struct DrivePermission: Codable, Identifiable, Hashable {
     var permissionDetails: [Detail]?
     // Comes from a folder above, so it can only be changed there.
     var isInherited: Bool { permissionDetails.map { !$0.isEmpty && $0.allSatisfy { $0.inherited == true } } ?? false }
-    var name: String { [displayName,emailAddress,domain].compactMap { $0 }.first { !$0.isEmpty } ?? "Someone" }
+    var name: String { [displayName,emailAddress,domain].compactMap { $0 }.first { !$0.isEmpty } ?? String(localized:"Someone") }
 }
 enum ShareRole: String, CaseIterable, Identifiable {
     case reader, commenter, writer
     var id: String { rawValue }
-    var title: String { switch self { case .reader: "Viewer"; case .commenter: "Commenter"; case .writer: "Editor" } }
-    static func title(_ role: String) -> String { ShareRole(rawValue:role)?.title ?? ["owner":"Owner","organizer":"Manager","fileOrganizer":"Content manager"][role] ?? role.capitalized }
+    var title: String { switch self { case .reader: String(localized:"Viewer"); case .commenter: String(localized:"Commenter"); case .writer: String(localized:"Editor") } }
+    static func title(_ role: String) -> String { ShareRole(rawValue:role)?.title ?? ["owner":String(localized:"Owner"),"organizer":String(localized:"Manager"),"fileOrganizer":String(localized:"Content manager")][role] ?? role.capitalized }
 }
 extension DriveService {
     // One change to a file, trying again when Google asks for a slower pace.
@@ -63,10 +63,10 @@ extension DriveService {
     nonisolated static func explainShare(_ error: Error) -> String {
         guard let failure = error as? TransferError else { return error.localizedDescription }
         switch failure.reason {
-        case "sharingRateLimitExceeded": return "Google limits how much can be shared at once. Try again later."
-        case "invalidSharingRequest": return "Google couldn’t share with that address. If it isn’t a Google account, turn on Send an email."
-        case "cannotRemoveInheritedPermission","cannotModifyInheritedPermission": return "This access comes from the folder it’s in, so change it there."
-        default: return isRefusal(error) ? "You don’t have permission to change who can open this." : failure.localizedDescription
+        case "sharingRateLimitExceeded": return String(localized:"Google limits how much can be shared at once. Try again later.")
+        case "invalidSharingRequest": return String(localized:"Google couldn’t share with that address. If it isn’t a Google account, turn on Send an email.")
+        case "cannotRemoveInheritedPermission","cannotModifyInheritedPermission": return String(localized:"This access comes from the folder it’s in, so change it there.")
+        default: return isRefusal(error) ? String(localized:"You don’t have permission to change who can open this.") : failure.localizedDescription
         }
     }
 }

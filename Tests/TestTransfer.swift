@@ -48,35 +48,35 @@ final class FixtureProtocol: URLProtocol, @unchecked Sendable {
         }
         let normal = DownloadJob(file:file,path:root.appendingPathComponent("original.bin").path,total:Int64(content.count))
         try await run(normal,"/file")
-        guard try Data(contentsOf:normal.destination) == content else {throw ZefiError("Full download corrupted")}
+        guard try Data(contentsOf:normal.destination) == content else {throw ZefiError(verbatim:"Full download corrupted")}
         print("PASS: complete download and checksum")
         let resume = DownloadJob(file:file,path:root.appendingPathComponent("resumed.bin").path,total:Int64(content.count))
         try content.prefix(345_678).write(to:resume.partial)
         try await run(resume,"/file")
-        guard try Data(contentsOf:resume.destination) == content else {throw ZefiError("Range resume corrupted")}
+        guard try Data(contentsOf:resume.destination) == content else {throw ZefiError(verbatim:"Range resume corrupted")}
         print("PASS: byte-range resume")
         let ignore = DownloadJob(file:file,path:root.appendingPathComponent("ignored-range.bin").path,total:Int64(content.count))
         try content.prefix(20_000).write(to:ignore.partial)
         try await run(ignore,"/ignore")
-        guard try Data(contentsOf:ignore.destination) == content else {throw ZefiError("Ignored range corrupted")}
+        guard try Data(contentsOf:ignore.destination) == content else {throw ZefiError(verbatim:"Ignored range corrupted")}
         print("PASS: server ignoring Range safely restarts")
         let bad = DownloadJob(file:file,path:root.appendingPathComponent("bad.bin").path,total:Int64(content.count))
         try content.prefix(20_000).write(to:bad.partial)
         var rejected = false
         do {try await run(bad,"/bad")} catch {rejected = true}
-        guard rejected,!FileManager.default.fileExists(atPath:bad.destination.path),sizeOnDisk(bad.partial)==20_000 else{throw ZefiError("Incorrect range not rejected")}
+        guard rejected,!FileManager.default.fileExists(atPath:bad.destination.path),sizeOnDisk(bad.partial)==20_000 else{throw ZefiError(verbatim:"Incorrect range not rejected")}
         print("PASS: wrong byte range rejected, partial file retained")
         let corrupt = DownloadJob(file:file,path:root.appendingPathComponent("corrupt.bin").path,total:Int64(content.count))
         rejected = false
         do {try await run(corrupt,"/corrupt")} catch {rejected = true}
-        guard rejected,!FileManager.default.fileExists(atPath:corrupt.destination.path) else {throw ZefiError("Bad checksum not rejected")}
+        guard rejected,!FileManager.default.fileExists(atPath:corrupt.destination.path) else {throw ZefiError(verbatim:"Bad checksum not rejected")}
         print("PASS: checksum mismatch rejected")
         let interrupted = DownloadJob(file:file,path:root.appendingPathComponent("interrupted.bin").path,total:Int64(content.count))
         rejected = false
         do {try await run(interrupted,"/interrupt")} catch {rejected = true}
-        guard rejected,sizeOnDisk(interrupted.partial)==123456 else {throw ZefiError("Partial transfer lost: \(sizeOnDisk(interrupted.partial)) bytes")}
+        guard rejected,sizeOnDisk(interrupted.partial)==123456 else {throw ZefiError(verbatim:"Partial transfer lost: \(sizeOnDisk(interrupted.partial)) bytes")}
         try await run(interrupted,"/file")
-        guard try Data(contentsOf:interrupted.destination) == content else {throw ZefiError("Interrupted transfer resume corrupted")}
+        guard try Data(contentsOf:interrupted.destination) == content else {throw ZefiError(verbatim:"Interrupted transfer resume corrupted")}
         print("PASS: interrupted transfer resumes with original bytes")
         try await ReliabilityTests(root:root).run()
     }

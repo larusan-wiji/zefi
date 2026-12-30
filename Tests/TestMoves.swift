@@ -65,7 +65,7 @@ extension ReliabilityTests {
         browser.place = .shared; try expect(!browser.canMoveFromHere && browser.nearby.isEmpty,"The Shared list offered moves"); browser.place = .drive
         // One refusal does not stop the rest, and that file comes back.
         try await wait("files") { !browser.loading }; server.refuse = ["b"]; moves.move(files,from:nil,to:inside); try await settled(moves)
-        guard case .failed(let text) = moves.notice else { throw ZefiError("A refused move was not reported") }
+        guard case .failed(let text) = moves.notice else { throw ZefiError(verbatim:"A refused move was not reported") }
         try expect(text == "1 of 2 items couldn’t be moved. You don’t have permission to move “b” there." && browser.files.map(\.id) == ["b"] && server.places == ["a":"inside","b":"root"],"A refused move went wrong: \(text)")
         // Sharing something private asks first, and nothing moves before the answer.
         server.refuse = []; let count = server.sent.count

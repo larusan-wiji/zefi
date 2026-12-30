@@ -162,7 +162,7 @@ func decodeImage(_ data: Data,maxPixels: Int) -> NSImage? {
             guard status == 206, Int64(data.count) == to - from else { throw ZefiError("Google Drive did not return the requested part of this file.") }
             return data
         }
-        throw ZefiError(DriveService.expiredMessage)
+        throw ZefiError(verbatim:DriveService.expiredMessage)
     }
 }
 struct PreviewItem: Identifiable, Equatable {
@@ -225,9 +225,9 @@ struct PreviewItem: Identifiable, Equatable {
             // A larger thumbnail appears first, while the real file loads.
             if let image = await thumbnails.image(file,pixels:ThumbnailStore.large) { try Task.checkCancellation(); poster = image }
             guard drive.connected else { throw ZefiError("Sign in to preview this file.") }
-            if kind == .none { return .unavailable("Zefi can’t preview this kind of file.") }
-            if kind != .googleDocument, file.capabilities?.canDownload == false { return .unavailable("The owner has turned off downloads, so only the thumbnail is available.") }
-        } else if kind == .none { return .unavailable("Zefi can’t preview this kind of file.") }
+            if kind == .none { return .unavailable(String(localized:"Zefi can’t preview this kind of file.")) }
+            if kind != .googleDocument, file.capabilities?.canDownload == false { return .unavailable(String(localized:"The owner has turned off downloads, so only the thumbnail is available.")) }
+        } else if kind == .none { return .unavailable(String(localized:"Zefi can’t preview this kind of file.")) }
         if kind == .media { return try await media(file,local) }
         if local == nil, !confirmed, let size = file.bytes, size > Self.confirmAbove { return .confirm(size) }
         let url: URL
@@ -236,10 +236,10 @@ struct PreviewItem: Identifiable, Equatable {
         switch kind {
         case .image:
             if facts[item.id] == nil, let found = await Task.detached(operation:{ MediaFacts.photo(at:url) }).value { facts[item.id] = found }
-            guard let image = await Task.detached(operation:{ (try? Data(contentsOf:url,options:.mappedIfSafe)).flatMap { decodeImage($0,maxPixels:6000) } }).value else { return .unavailable("This image could not be opened.") }
+            guard let image = await Task.detached(operation:{ (try? Data(contentsOf:url,options:.mappedIfSafe)).flatMap { decodeImage($0,maxPixels:6000) } }).value else { return .unavailable(String(localized:"This image could not be opened.")) }
             return .image(image)
         case .pdf, .googleDocument:
-            guard let document = PDFDocument(url:url) else { return .unavailable("This document could not be opened.") }
+            guard let document = PDFDocument(url:url) else { return .unavailable(String(localized:"This document could not be opened.")) }
             return .pdf(document)
         default: return .document(url)
         }
@@ -248,12 +248,12 @@ struct PreviewItem: Identifiable, Equatable {
         let asset: AVURLAsset
         if let local { asset = AVURLAsset(url:local) }
         else {
-            guard let stream = MediaStream(drive:drive,file:file) else { return .unavailable("Google Drive did not report this file’s size, so it can’t be streamed.") }
+            guard let stream = MediaStream(drive:drive,file:file) else { return .unavailable(String(localized:"Google Drive did not report this file’s size, so it can’t be streamed.")) }
             self.stream = stream; asset = stream.asset()
         }
         guard (try? await asset.load(.isPlayable)) == true else {
             try Task.checkCancellation(); stream?.stop()
-            return .unavailable("macOS can’t play this format. Download it to open it in another app.")
+            return .unavailable(String(localized:"macOS can’t play this format. Download it to open it in another app."))
         }
         let player = AVPlayer(playerItem:AVPlayerItem(asset:asset)); stream?.player = player
         // The format is read after the player shows, so it never holds it up.

@@ -11,11 +11,11 @@ struct FileIcon: View {
     }
     private var symbol: (String,Color)? {
         guard file.isNative else { return nil }
-        switch file.kindName {
-        case "Google Doc": return ("doc.text",.blue)
-        case "Google Sheet": return ("tablecells",.green)
-        case "Google Slides": return ("play.rectangle",.orange)
-        case "Shortcut": return ("arrowshape.turn.up.right",.secondary)
+        switch file.mimeType {
+        case "application/vnd.google-apps.document": return ("doc.text",.blue)
+        case "application/vnd.google-apps.spreadsheet": return ("tablecells",.green)
+        case "application/vnd.google-apps.presentation": return ("play.rectangle",.orange)
+        case "application/vnd.google-apps.shortcut": return ("arrowshape.turn.up.right",.secondary)
         default: return ("doc",.secondary)
         }
     }
@@ -83,7 +83,7 @@ struct BrowserView: View {
     }
     @ViewBuilder private var empty: some View {
         if !browser.query.isEmpty { ContentUnavailableView.search(text:browser.query) }
-        else if let kind = browser.kind, !browser.files.isEmpty { ContentUnavailableView { Label("No \(kind.rawValue.lowercased()) here",systemImage:"line.3.horizontal.decrease.circle") } actions: { Button("Show Everything"){browser.kind = nil} } }
+        else if let kind = browser.kind, !browser.files.isEmpty { ContentUnavailableView { Label(kind.nothingHere,systemImage:"line.3.horizontal.decrease.circle") } actions: { Button("Show Everything"){browser.kind = nil} } }
         else { EmptyFolder(services:services,browser:browser,drops:services.drops) }
     }
     private var grid: some View {
@@ -215,7 +215,7 @@ private struct TileBehaviour: ViewModifier {
             .opacity(dragged ? 0.4 : 1)
             .contextMenu { FileActions(services:services,files:selected ? services.browser.selected : [file]) }
             .accessibilityElement(children:.ignore)
-            .accessibilityLabel([file.name,file.kindName,file.bytes == nil ? "" : bytes(file.bytes),{ if case .current = services.manager.local.copies[file.id] { "on this Mac" } else { "" } }()].filter { !$0.isEmpty }.joined(separator:", "))
+            .accessibilityLabel([file.name,file.kindName,file.bytes == nil ? "" : bytes(file.bytes),{ if case .current = services.manager.local.copies[file.id] { String(localized:"on this Mac") } else { "" } }()].filter { !$0.isEmpty }.joined(separator:", "))
             .accessibilityAddTraits(selected ? [.isButton,.isSelected] : .isButton)
             .accessibilityAction { services.open(file) }
             .accessibilityAction(named:selected ? "Deselect" : "Select") { services.browser.click(file.id,toggle:true) }
@@ -285,7 +285,7 @@ private struct FileTile: View {
                 .background(selected ? AnyShapeStyle(Color.accentColor.opacity(0.14)) : AnyShapeStyle(.quaternary.opacity(hovering ? 0.8 : 0.5)),in:RoundedRectangle(cornerRadius:10))
                 .overlay { RoundedRectangle(cornerRadius:10).strokeBorder(Color.accentColor,lineWidth:selected ? 2 : 0) }
                 .overlay(alignment:.bottomLeading) {
-                    if file.kind == .video { Label(file.duration ?? "Video",systemImage:"play.fill").font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal,6).padding(.vertical,3).background(.black.opacity(0.65),in:Capsule()).padding(8) }
+                    if file.kind == .video { Label(file.duration ?? String(localized:"Video"),systemImage:"play.fill").font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal,6).padding(.vertical,3).background(.black.opacity(0.65),in:Capsule()).padding(8) }
                 }
             VStack(alignment:.leading,spacing:2) {
                 Text(file.name).lineLimit(1).truncationMode(.middle).help(file.name)
@@ -305,7 +305,7 @@ private struct FileTile: View {
         }
         .onHover { hovering = $0 }
     }
-    private func action(_ icon: String,_ name: String,_ run: @escaping () -> Void) -> some View {
+    private func action(_ icon: String,_ name: LocalizedStringKey,_ run: @escaping () -> Void) -> some View {
         Button(action:run) { Image(systemName:icon).font(.system(size:12,weight:.semibold)).frame(width:28,height:28).background(.regularMaterial,in:Circle()) }.buttonStyle(.plain).help(name).accessibilityLabel(name)
     }
 }
@@ -319,7 +319,9 @@ private struct SelectionBar: View {
         let chosen = browser.selected, folders = chosen.filter(\.isFolder).count, size = chosen.compactMap(\.bytes).reduce(0,+), usable = chosen.filter { $0.isFolder || $0.downloadable }, here = chosen.filter { if case .current = local.copies[$0.id] { true } else { false } }.count
         HStack(spacing:14) {
             Button { browser.selection = [] } label: { Image(systemName:"xmark") }.buttonStyle(.borderless).help("Clear selection").accessibilityLabel("Clear selection")
-            Text("\(chosen.count) selected").fontWeight(.medium) + Text(size > 0 ? "  \(bytes(size))" + (folders > 0 ? " plus \(folders) folder\(folders == 1 ? "" : "s")" : "") : "").foregroundStyle(.secondary) + Text(here > 0 ? "  \(here == chosen.count ? "" : "\(here) ")already on this Mac" : "").foregroundStyle(.secondary)
+            let amount = size == 0 ? "" : "  " + (folders > 0 ? String(localized:"\(bytes(size)) plus \(folders) folders") : bytes(size))
+            let onMac = here == 0 ? "" : "  " + (here == chosen.count ? String(localized:"already on this Mac") : String(localized:"\(here) already on this Mac"))
+            Text("\(chosen.count) selected").fontWeight(.medium) + Text(amount).foregroundStyle(.secondary) + Text(onMac).foregroundStyle(.secondary)
             Spacer()
             if chosen.count == 1 { Button { services.sharing = chosen[0] } label: { Label("Share…",systemImage:"person.badge.plus") }.buttonStyle(.borderless) }
             Button { manager.chooseDirectory() } label: { Label("Save to \(folderName(manager.directory))",systemImage:"folder").lineLimit(1) }.buttonStyle(.borderless).help("Saving to \(manager.directory). Click to change.")

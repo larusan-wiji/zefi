@@ -67,7 +67,7 @@ struct MediaFacts: Equatable {
             var words = [codec(CMFormatDescriptionGetMediaSubType(format))]
             if let stream = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee {
                 if stream.mSampleRate > 0 { words.append(String(format:stream.mSampleRate.truncatingRemainder(dividingBy:1000) == 0 ? "%.0f kHz" : "%.1f kHz",stream.mSampleRate/1000)) }
-                words.append([1:"Mono",2:"Stereo",6:"5.1",8:"7.1"][Int(stream.mChannelsPerFrame)] ?? "\(stream.mChannelsPerFrame) channels")
+                words.append([1:String(localized:"Mono"),2:String(localized:"Stereo"),6:"5.1",8:"7.1"][Int(stream.mChannelsPerFrame)] ?? String(localized:"\(Int(stream.mChannelsPerFrame)) channels"))
             }
             facts.audio = words.joined(separator:" · ")
             if facts.bitRate == nil, let data = try? await sound.load(.estimatedDataRate), data > 0 { facts.bitRate = bits(Double(data)) }

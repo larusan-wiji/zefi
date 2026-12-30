@@ -12,7 +12,7 @@ If the connection drops, it picks up right where it left off.
 [![Download Zefi for Mac](https://img.shields.io/badge/Download_for_Mac-0A84FF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/larusan-wiji/zefi/releases/latest/download/Zefi.dmg)
 
 ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-black)
-![Apple silicon](https://img.shields.io/badge/Apple-silicon-black)
+![Apple silicon and Intel](https://img.shields.io/badge/Mac-Apple_silicon_%7C_Intel-black)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI-F05138)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -38,6 +38,8 @@ Pick files or folders, or paste a Drive link, and Zefi downloads the actual file
 
 When a file finishes, Zefi checks it against what Drive says it should be. Files you already have get a green tick, and Zefi asks before downloading them twice. It never replaces something that's already on your Mac. If the name is taken, the new file gets a number.
 
+Google Docs, Sheets and Slides come down as Word, Excel and PowerPoint files, and Drawings as PDFs, so you can open them without Google.
+
 You can also look before you download. Photos, PDFs, documents, video and audio all open inside the app. Photos show the camera, lens and exposure, and videos show their resolution, codec and frame rate.
 
 <img src="docs/preview.png" alt="A photo preview with its size and details">
@@ -56,7 +58,7 @@ Moving, colouring or sharing something that was already in your Drive needs full
 
 ## Setup
 
-You'll need a Mac with Apple silicon, running macOS 14 or later.
+You'll need a Mac running macOS 14 or later. Zefi is built for both Apple silicon and Intel, though nobody has tried it on an Intel Mac yet.
 
 I'll be honest, this is the fiddly part. Zefi doesn't come with a Google sign-in of its own yet, so you make one for yourself. It's free and you only do it once.
 
@@ -68,7 +70,7 @@ If you use [Claude Code](https://claude.com/claude-code) or [Codex](https://open
 Help me set up Zefi, an open-source Mac app for downloading big files from Google Drive.
 Repository: https://github.com/larusan-wiji/zefi
 
-1. Check that this Mac has Apple silicon, macOS 14 or later, and Apple's Command Line Tools.
+1. Check that this Mac has macOS 14 or later and Apple's Command Line Tools.
    If the tools are missing, tell me how to install them and wait.
 2. Clone the repository and read README.md and build.sh before you run anything.
 3. Walk me through "Make your own Google sign-in" in the README, one step at a time.
@@ -146,16 +148,16 @@ ZEFI_OAUTH_CLIENT_JSON="/path/to/your-client.json" ./build.sh
 
 ## What it doesn't do yet
 
-- Google Docs, Sheets and Slides open as previews, but you can't download them.
+- Google only exports Docs, Sheets and Slides up to 10 MB. Download bigger ones from Drive itself.
 - It works with one Google account at a time.
-- There's no Intel version.
+- It speaks English and Spanish so far.
 - Uploads stop if you quit the app. Downloads wait for you to press Resume.
 
 Google's own download limits still apply. Zefi doesn't try to get around them.
 
 ## Want to help?
 
-Please do. Anything on the list above would be a good place to start, and so would a bug report or a translation. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build it, test it and send me a change.
+Please do. Anything on the list above would be a good place to start, and so would a bug report or a [translation](CONTRIBUTING.md#translate-zefi). [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build it, test it and send me a change.
 
 If Zefi saved you some time, a star helps other people find it.
 

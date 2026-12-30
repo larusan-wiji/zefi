@@ -49,7 +49,7 @@ struct LocalRecord: Codable, Sendable { var path: String; var md5: String?; var 
             let same = record.md5 != nil && file.md5Checksum != nil ? record.md5 == file.md5Checksum : record.size == file.size && record.modified == file.modifiedTime
             return same ? .current(record.path) : .outdated(record.path)
         }
-        let path = folder + "/" + safeName(file.name)
+        let path = folder + "/" + file.saveName
         guard let size = file.bytes, let found = try? FileManager.default.attributesOfItem(atPath:path), found[.type] as? FileAttributeType == .typeRegular, (found[.size] as? NSNumber)?.int64Value == size else { return nil }
         return .current(path)
     }

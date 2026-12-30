@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/source" "$work/disk" dist
-cp -R build.sh Zefi.icns Sources "$work/source/"
+cp -R build.sh Zefi.icns Sources Localization "$work/source/"
 env -u ZEFI_OAUTH_CLIENT_JSON "$work/source/build.sh"
 [[ ! -e "$work/source/Zefi.app/Contents/Resources/ZefiOAuthClient.json" ]] || { echo "Stopped: a Google client is inside the app."; exit 1; }
 strip -S -x "$work/source/Zefi.app/Contents/MacOS/Zefi"

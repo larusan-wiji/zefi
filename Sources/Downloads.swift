@@ -5,7 +5,6 @@ import AppKit
 
 enum DownloadStatus: String, Codable, CaseIterable {
     case queued, downloading, paused, completed, failed, retrying
-    var title: String { rawValue.capitalized }
 }
 struct DownloadJob: Identifiable, Codable {
     var id = UUID()
@@ -20,6 +19,8 @@ struct DownloadJob: Identifiable, Codable {
     var destination: URL { URL(fileURLWithPath: path) }
     var partial: URL { destination.deletingLastPathComponent().appendingPathComponent(".zefi-\(id.uuidString).part") }
     var progress: Double { if status == .completed { return 1 }; guard let total, total > 0 else { return 0 }; return min(1, Double(received)/Double(total)) }
+    // Before an exported Doc arrives its size is unknown, so its format is shown instead.
+    var sizeOrFormat: String { total.map(bytes) ?? file.export?.name ?? bytes(nil) }
 }
 func bytes(_ n: Int64?) -> String {
     guard let n else { return "—" }
@@ -31,7 +32,7 @@ func sizeOnDisk(_ url: URL) -> Int64 {
 }
 func safeName(_ name: String) -> String {
     let clean = name.replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:":",with:"_").replacingOccurrences(of:"\0",with:"")
-    if clean == "." || clean == ".." || clean.isEmpty { return "Untitled" }
+    if clean == "." || clean == ".." || clean.isEmpty { return String(localized:"Untitled") }
     // macOS allows 255 units and counts accents and Korean syllables as several, so measure names the way it stores them.
     let limit = 180
     func length(_ text: String) -> Int { max(text.utf16.count,text.decomposedStringWithCanonicalMapping.utf16.count) }
@@ -41,7 +42,7 @@ func safeName(_ name: String) -> String {
     let suffix = ext.isEmpty || ext.utf16.count > 20 || ext.contains(" ") ? "" : "." + ext
     var stem = String(clean.dropLast(suffix.count).prefix(limit))
     while !stem.isEmpty, length(stem) + length(suffix) > limit { stem.removeLast() }
-    return stem.isEmpty ? "Untitled" + suffix : stem + suffix
+    return stem.isEmpty ? String(localized:"Untitled") + suffix : stem + suffix
 }
 // Files go to a Zefi folder in Downloads until someone chooses another place.
 let defaultFolder = FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first!.appendingPathComponent("Zefi").path
@@ -66,6 +67,9 @@ struct TransferError: LocalizedError {
     var status: Int = 0
     var reason: String? = nil
     var errorDescription: String? { message }
+    init(message: String.LocalizationValue,retry: Bool,status: Int = 0,reason: String? = nil) { self.init(verbatim:String(localized:message),retry:retry,status:status,reason:reason) }
+    // For Google's own words, which are not in the language files.
+    init(verbatim message: String,retry: Bool,status: Int = 0,reason: String? = nil) { self.message = message; self.retry = retry; self.status = status; self.reason = reason }
 }
 final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     let job: DownloadJob
@@ -94,14 +98,15 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     func start(url: URL? = nil, token: String, protocolClasses: [AnyClass]? = nil) throws {
         try FileManager.default.createDirectory(at:job.destination.deletingLastPathComponent(),withIntermediateDirectories:true)
         if !FileManager.default.fileExists(atPath: job.partial.path) {
-            guard FileManager.default.createFile(atPath:job.partial.path,contents:nil) else { throw ZefiError("Cannot create partial download.") }
+            guard FileManager.default.createFile(atPath:job.partial.path,contents:nil) else { throw ZefiError("Could not start the download file.") }
         }
         initial = sizeOnDisk(job.partial)
-        if let expected, initial > expected {
+        // Google makes an exported copy afresh each time, so it starts again from the beginning.
+        if initial > (expected ?? .max) || (initial > 0 && job.file.export != nil) {
             let file = try FileHandle(forWritingTo:job.partial); try file.truncate(atOffset:0); try file.close(); initial = 0
         }
         received = initial; lastBytes = initial; lastTime = Date()
-        var request = URLRequest(url:url ?? URL(string:"https://www.googleapis.com/drive/v3/files/\(job.file.id)?alt=media&supportsAllDrives=true")!)
+        var request = URLRequest(url:url ?? Self.address(job.file))
         if !token.isEmpty { request.setValue("Bearer " + token,forHTTPHeaderField:"Authorization") }
         if let key = job.file.resourceKey { request.setValue("\(job.file.id)/\(key)",forHTTPHeaderField:"X-Goog-Drive-Resource-Keys") }
         if initial > 0 { request.setValue("bytes=\(initial)-",forHTTPHeaderField:"Range") }
@@ -111,9 +116,14 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         session = URLSession(configuration:config,delegate:self,delegateQueue:delegateQueue)
         task = session.dataTask(with:request); task.resume()
     }
+    static func address(_ file: DriveFile) -> URL {
+        var components = URLComponents(string:"https://www.googleapis.com/drive/v3/files/\(file.id)" + (file.export == nil ? "" : "/export"))!
+        components.queryItems = file.export.map { [URLQueryItem(name:"mimeType",value:$0.mimeType)] } ?? [URLQueryItem(name:"alt",value:"media"),URLQueryItem(name:"supportsAllDrives",value:"true")]
+        return components.url!
+    }
     func cancel() { task?.cancel() }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse else { failure = ZefiError("Invalid server response."); completionHandler(.cancel); return }
+        guard let http = response as? HTTPURLResponse else { failure = ZefiError("Google sent a reply Zefi can’t read."); completionHandler(.cancel); return }
         let status = http.statusCode
         if status == 416, let expected, initial == expected {
             responseAccepted = true; completionHandler(.cancel); return
@@ -128,7 +138,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                 // Validate the server's returned offset and total before appending anything.
                 guard let range = http.value(forHTTPHeaderField:"Content-Range"), range.hasPrefix("bytes "),
                       let first = range.dropFirst(6).split(separator:"-").first.flatMap({ Int64($0) }), first == initial else {
-                    throw TransferError(message:"Server returned an unexpected byte range. Partial file retained.",retry:false)
+                    throw TransferError(message:"Google sent the wrong part of the file. What was already downloaded is kept.",retry:false)
                 }
                 if let total = range.split(separator:"/").last.flatMap({ Int64($0) }) {
                     if let expected, expected != total { throw TransferError(message:"The original Drive file changed. Remove and re-add it.",retry:false) }
@@ -162,13 +172,14 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                 smoothedSpeed = smoothedSpeed == 0 ? rate : smoothedSpeed*0.65+rate*0.35
                 progress(received,expected,smoothedSpeed); lastBytes = received; lastTime = now
             }
-        } catch { failure = ZefiError("Could not write to disk: \(error.localizedDescription)"); dataTask.cancel() }
+        } catch { failure = ZefiError("Could not save to the disk: \(error.localizedDescription)"); dataTask.cancel() }
     }
     private func serverFailure(_ status: Int) -> TransferError {
         let result = DriveService.failure(status:status,data:errorBody)
-        let message: String
+        let message: String.LocalizationValue
         switch status {
         case 401: message = "Google authorization expired."
+        case 403 where result.reason == "exportSizeLimitExceeded": message = "Google can only export files up to 10 MB. Open this one in Google Drive and download it there."
         case 403 where !result.retry: message = "Drive denied the download or reached a quota. Check file permissions and try later."
         case 403, 429: message = "Google is temporarily limiting downloads."
         case 404: message = "File not found or no longer shared with you."
@@ -192,7 +203,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             if let errorStatus { throw serverFailure(errorStatus) }
             let complete416 = (task.response as? HTTPURLResponse)?.statusCode == 416 && expected != nil && initial == expected
             if let error, !complete416 { throw error }
-            guard responseAccepted else { throw ZefiError("No usable response received.") }
+            guard responseAccepted else { throw ZefiError("Google did not send the file.") }
             if let expected, received != expected { throw TransferError(message:"Incomplete transfer, retrying remaining bytes.",retry:true) }
             if let md5 = job.file.md5Checksum {
                 let reader = try FileHandle(forReadingFrom:job.partial); defer { try? reader.close() }
@@ -288,7 +299,7 @@ struct DownloadSummary {
                 var job = j
                 if job.status != .completed {
                     if job.status == .downloading || job.status == .queued || job.status == .retrying { job.status = .paused }
-                    job.received = sizeOnDisk(job.partial)
+                    job.received = job.file.export == nil ? sizeOnDisk(job.partial) : 0
                 }
                 return job
             }
@@ -299,10 +310,10 @@ struct DownloadSummary {
         let backup = storeURL.deletingLastPathComponent().appendingPathComponent("queue-unreadable-\(UUID().uuidString.prefix(8)).json")
         do {
             try FileManager.default.moveItem(at:storeURL,to:backup)
-            message = "Your download queue could not be read. It was kept as \(backup.lastPathComponent) in \(backup.deletingLastPathComponent().path)."
+            message = String(localized:"Your download queue could not be read. It was kept as \(backup.lastPathComponent) in \(backup.deletingLastPathComponent().path).")
         } catch {
             canSave = false
-            message = "Your download queue could not be read, so changes will not be saved. Check \(storeURL.path), then reopen Zefi."
+            message = String(localized:"Your download queue could not be read, so changes will not be saved. Check \(storeURL.path), then reopen Zefi.")
         }
     }
     var totalSpeed: Double { speeds.values.reduce(0,+) }
@@ -311,10 +322,10 @@ struct DownloadSummary {
         guard canSave else { return }
         if !force && Date().timeIntervalSince(lastSaved) < 1 { return }
         do { try FileManager.default.createDirectory(at:storeURL.deletingLastPathComponent(),withIntermediateDirectories:true); try JSONEncoder().encode(jobs).write(to:storeURL,options:.atomic); lastSaved = Date() }
-        catch { message = "Queue could not be saved: " + error.localizedDescription }
+        catch { message = String(localized:"The download queue could not be saved: \(error.localizedDescription)") }
     }
     func chooseDirectory() {
-        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true; panel.prompt = "Choose folder"
+        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true; panel.prompt = String(localized:"Choose Folder")
         if panel.runModal() == .OK, let url = panel.url { directory = url.path; UserDefaults.standard.set(directory,forKey:"zefi.destination") }
     }
     func enqueue(_ files: [DriveFile]) async {
@@ -326,8 +337,8 @@ struct DownloadSummary {
             var visited = Set<String>()
             try await add(files,base:URL(fileURLWithPath:directory),visited:&visited,count:&count,skipped:&skipped,found:&found)
             // The panel shows what was added, so this only says what was not.
-            toast = skipped > 0 ? "\(skipped) item\(skipped == 1 ? "" : "s") skipped: already downloading, or can’t be downloaded." : count == 0 && found == 0 ? "No downloadable files found." : nil
-        } catch { message = "Added \(count) files. " + error.localizedDescription }
+            toast = skipped > 0 ? String(localized:"\(skipped) items skipped: already downloading, or can’t be downloaded.") : count == 0 && found == 0 ? String(localized:"No downloadable files found.") : nil
+        } catch { message = String(localized:"Added \(count) files. \(error.localizedDescription)") }
         schedule()
     }
     // Folders first, as Drive lists them. The files of each folder join the queue together, so large folders stay quick.
@@ -341,7 +352,7 @@ struct DownloadSummary {
         for file in files where !file.isFolder {
             guard file.downloadable, waiting.insert(file.id).inserted else { skipped += 1; continue }
             if case .current(let path) = local.copy(of:file,in:base.path) { here.append((file,base,path)); continue }
-            let dest = uniqueDestination(base:base,name:safeName(file.name))
+            let dest = uniqueDestination(base:base,name:file.saveName)
             new.append(DownloadJob(file:file,path:dest.path,total:file.bytes)); reserved.insert(pathKey(dest.path))
         }
         if !new.isEmpty { jobs += new; count += new.count; present(new) }
@@ -353,7 +364,7 @@ struct DownloadSummary {
         reserved = Set(jobs.map { pathKey($0.path) }); reservedFolders = []
         var waiting = Set(jobs.filter { $0.status != .completed }.map(\.file.id)), new: [DownloadJob] = []
         for (file,base,_) in request.files where waiting.insert(file.id).inserted {
-            let dest = uniqueDestination(base:base,name:safeName(file.name)); reserved.insert(pathKey(dest.path))
+            let dest = uniqueDestination(base:base,name:file.saveName); reserved.insert(pathKey(dest.path))
             new.append(DownloadJob(file:file,path:dest.path,total:file.bytes))
         }
         jobs += new; present(new); schedule()
@@ -414,7 +425,7 @@ struct DownloadSummary {
     func reveal(_ job: DownloadJob) { reveal(job.path) }
     func reveal(_ path: String) {
         let url = URL(fileURLWithPath:path)
-        guard FileManager.default.fileExists(atPath:path) else { message = "“\(url.lastPathComponent)” was moved or deleted. Select it in Drive to download it again."; return }
+        guard FileManager.default.fileExists(atPath:path) else { message = String(localized:"“\(url.lastPathComponent)” was moved or deleted. Select it in Drive to download it again."); return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
     // Starts waiting downloads and saves the queue.
@@ -430,7 +441,7 @@ struct DownloadSummary {
                     let token = try await drive.accessToken()
                     guard !pauseRequested.contains(id) else { finish(id,.failure(URLError(.cancelled))); return }
                     // Protect resumed files against a changed Drive revision.
-                    if sizeOnDisk(job.partial) > 0 {
+                    if sizeOnDisk(job.partial) > 0, job.file.export == nil {
                         let data = try await drive.request(path:"files/" + job.file.id,query:[.init(name:"fields",value:DriveService.fileFields),.init(name:"supportsAllDrives",value:"true")],key:job.file.resourceKey,id:job.file.id)
                         let current = try JSONDecoder().decode(DriveFile.self,from:data)
                         if current.md5Checksum != job.file.md5Checksum || current.modifiedTime != job.file.modifiedTime || current.size != job.file.size { throw ZefiError("The source file changed. Remove this item and re-add it.") }

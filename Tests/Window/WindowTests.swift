@@ -61,9 +61,12 @@ final class TestDrag: NSObject, NSDraggingInfo {
     }
     func role(_ e: AnyObject) -> NSAccessibility.Role? { e.accessibilityRole?() ?? nil }
     func value(_ e: AnyObject) -> String { let read = NSSelectorFromString("accessibilityValue"); guard let e = e as? NSObject, e.responds(to:read) else { return "" }; return e.perform(read)?.takeUnretainedValue() as? String ?? "" }
-    func shows(_ text: String) -> Bool { everything.contains { name($0).contains(text) || value($0).contains(text) } }
+    // The checks name things in English. In another language they look for the translation, so the same steps can run.
+    func local(_ english: String) -> String { Bundle.main.localizedString(forKey:english,value:english,table:nil) }
+    func shows(_ text: String) -> Bool { let text = local(text); return everything.contains { name($0).contains(text) || value($0).contains(text) } }
     var pressable: [AnyObject] { everything.filter { [.button,.link,.radioButton,.menuButton,.popUpButton,.checkBox].contains(role($0)) } }
     func button(_ label: String) -> AnyObject? {
+        let label = local(label)
         // A toolbar item wraps the button inside it, so prefer the button.
         let same = pressable.filter { name($0) == label }
         return same.first { !($0 is NSView) } ?? same.first ?? pressable.first { name($0).hasPrefix(label + ",") }
@@ -72,7 +75,7 @@ final class TestDrag: NSObject, NSDraggingInfo {
     func toolbarLast(_ label: String) -> Bool {
         guard let target = button(label), let frame = target.accessibilityFrame?() else { return false }
         return !pressable.contains { other in
-            guard name(other) != label, let f = other.accessibilityFrame?(), f.width > 0, abs(f.midY - frame.midY) < 14 else { return false }
+            guard name(other) != local(label), let f = other.accessibilityFrame?(), f.width > 0, abs(f.midY - frame.midY) < 14 else { return false }
             return f.minX >= frame.maxX - 1 && f.minX < frame.maxX + 40
         }
     }
@@ -104,7 +107,7 @@ final class TestDrag: NSObject, NSDraggingInfo {
         if !window.performKeyEquivalent(with:event) { _ = NSApp.mainMenu?.performKeyEquivalent(with:event) }; await pause(0.5)
     }
     func menu(_ title: String) -> NSMenuItem? {
-        func find(_ menu: NSMenu) -> NSMenuItem? { /* As when it opens. */ menu.delegate?.menuNeedsUpdate?(menu); menu.update(); for item in menu.items { if item.title == title { return item }; if let sub = item.submenu, let found = find(sub) { return found } }; return nil }
+        func find(_ menu: NSMenu) -> NSMenuItem? { /* As when it opens. */ menu.delegate?.menuNeedsUpdate?(menu); menu.update(); for item in menu.items { if item.title == title || item.title == local(title) { return item }; if let sub = item.submenu, let found = find(sub) { return found } }; return nil }
         return NSApp.mainMenu.flatMap(find)
     }
     func choose(_ title: String) async { if let item = menu(title), let parent = item.menu, item.isEnabled { parent.performActionForItem(at:parent.index(of:item)); await pause(0.8) } else { print("      menu item unavailable: \(title)") } }
@@ -164,7 +167,7 @@ final class TestDrag: NSObject, NSDraggingInfo {
         check("G10",shows("3 selected") && enabled("Download"),"selecting shows how many, how big, and where it goes"); picture("09-selection")
         await key(53,"\u{1b}"); check("G11",browser.selection.isEmpty,"Escape clears the selection")
         await shortcut(0,"a",.command); check("G12",browser.selection.count == 12,"Command-A selects everything","\(browser.selection.count)"); browser.selection = []
-        browser.click("doc"); await pause(0.5); check("G13",!enabled("Download"),"Google files that cannot be saved cannot be downloaded"); browser.selection = []
+        browser.click("doc"); await pause(0.5); check("G13",enabled("Download"),"a Google Doc can be downloaded, as a Word file"); browser.selection = []
         UserDefaults.standard.set("list",forKey:"zefi.view"); await pause(1); let table = views(window.contentView).compactMap { $0 as? NSTableView }.first { $0.tableColumns.count == 4 }
         check("G14",table?.numberOfRows == 12 && table?.tableColumns.map(\.title) == ["Name","Kind","Modified","Size"],"the list shows name, kind, date and size","\(table?.tableColumns.map(\.title) ?? [])"); picture("10-list"); UserDefaults.standard.set("grid",forKey:"zefi.view"); await pause(0.5)
         browser.place = .shared; _ = await until { browser.files.count == 3 }
@@ -288,7 +291,7 @@ final class TestDrag: NSObject, NSDraggingInfo {
         await key(49," "); check("V4",!preview.isOpen && window.title == "My Drive","Space closes the preview")
         await show("clip"); if case .media = preview.content { check("V5",true,"video plays in the window") } else { check("V5",false,"video plays in the window","\(preview.content)") }; await pause(0.6); _ = await until { preview.facts.values.contains { $0.video != nil } }; check("V13",shows("Codec") && shows("Frame rate") && shows("640 × 360"),"a video shows its codec, frame rate and resolution"); picture("19-video")
         await show("paper"); if case .pdf = preview.content { check("V6",true,"a PDF opens") } else { check("V6",false,"a PDF opens") }; picture("20-pdf")
-        await show("doc"); if case .pdf = preview.content { check("V7",!enabled("Download"),"a Google Doc opens, without offering a download") } else { check("V7",false,"a Google Doc opens") }
+        await show("doc"); if case .pdf = preview.content { check("V7",enabled("Download"),"a Google Doc opens, and offers a Word download") } else { check("V7",false,"a Google Doc opens") }
         await show("sheet"); await pause(0.8); picture("21-text"); if case .document = preview.content { check("V8",true,"text and Office files open") } else { check("V8",false,"text and Office files open") }
         await show("huge"); check("V9",shows("This preview needs the whole file."),"a very large preview asks first"); picture("22-large")
         await show("locked"); check("V10",shows("The owner has turned off downloads") && !enabled("Download"),"a protected file says why it cannot open"); picture("23-protected")
@@ -337,7 +340,8 @@ final class TestDrag: NSObject, NSDraggingInfo {
         await press("Hide Transfers"); check("U21",uploads.jobs.isEmpty && button("Hide Transfers") == nil && button("Show Transfers") == nil,"closing afterwards leaves nothing behind")
     }
     func settings() async {
-        await choose("Settings…"); _ = await until { NSApp.windows.contains { $0.isVisible && $0 !== window && $0.frame.width > 400 } }
+        // macOS names this menu item itself, so in another language it is opened with Command-comma.
+        if menu("Settings…") != nil { await choose("Settings…") } else { await shortcut(43,",",.command) }; _ = await until { NSApp.windows.contains { $0.isVisible && $0 !== window && $0.frame.width > 400 } }
         check("T1",shows("sam@example.com") && shows("Google storage") && shows("2 TB used") && shows("Full access") && shows("Save to") && button("Choose…") != nil,"Settings shows the account, storage, access and save folder")
         check("T2",!shows("Google client") && button("Import JSON…") == nil,"the client import is hidden in a configured build")
         let folder = manager.directory; manager.directory = defaultFolder; await pause(0.4)

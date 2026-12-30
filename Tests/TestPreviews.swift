@@ -32,11 +32,11 @@ extension ReliabilityTests {
         let files = [sample("photo.jpg","image/jpeg",photo.count),sample("paper.pdf","application/octet-stream",pdf.count),sample("clip.mp4","video/mp4",movie.count),sample("sheet.csv","text/csv",text.count),
                      sample("notes","application/vnd.google-apps.document"),sample("page.html","text/html",text.count),sample("backup.zip","application/zip",5),sample("wrong.mkv","video/x-matroska",text.count),sample("huge.pdf","application/pdf",900_000_000)]
         model.open(files.map { PreviewItem(file:$0) },at:"photojpg"); try await settle(model)
-        guard case .image(let image) = model.content, image.size == NSSize(width:1200,height:800) else { throw ZefiError("Image preview failed: \(model.content)") }
+        guard case .image(let image) = model.content, image.size == NSSize(width:1200,height:800) else { throw ZefiError(verbatim:"Image preview failed: \(model.content)") }
         model.step(1); try await settle(model)
-        guard case .pdf(let document) = model.content, document.pageCount == 2 else { throw ZefiError("PDF with a generic type was not recognised: \(model.content)") }
+        guard case .pdf(let document) = model.content, document.pageCount == 2 else { throw ZefiError(verbatim:"PDF with a generic type was not recognised: \(model.content)") }
         model.step(1); try await settle(model)
-        guard case .media(let player) = model.content else { throw ZefiError("Video preview failed: \(model.content)") }
+        guard case .media(let player) = model.content else { throw ZefiError(verbatim:"Video preview failed: \(model.content)") }
         try await wait("video ready") { player.currentItem?.status == .readyToPlay }
         let length = try await player.currentItem!.asset.load(.duration).seconds
         try expect(abs(length - 4) < 0.2,"Wrong video length \(length)")
@@ -45,21 +45,21 @@ extension ReliabilityTests {
         try expect(ranges.value > 0 && whole.value == 0,"Video was not streamed in ranges")
         model.step(1); try await settle(model)
         try expect(player.currentItem == nil,"Leaving a video did not stop it")
-        guard case .document(let sheet) = model.content, sheet.lastPathComponent == "sheet.csv", try Data(contentsOf:sheet) == text else { throw ZefiError("Document preview failed: \(model.content)") }
+        guard case .document(let sheet) = model.content, sheet.lastPathComponent == "sheet.csv", try Data(contentsOf:sheet) == text else { throw ZefiError(verbatim:"Document preview failed: \(model.content)") }
         model.step(1); try await settle(model)
-        guard case .pdf = model.content, exports.value == 1 else { throw ZefiError("Google Doc preview failed: \(model.content)") }
+        guard case .pdf = model.content, exports.value == 1 else { throw ZefiError(verbatim:"Google Doc preview failed: \(model.content)") }
         model.step(1); try await settle(model)
-        guard case .document(let page) = model.content, page.pathExtension == "txt" else { throw ZefiError("Web page was not shown as text") }
-        for name in ["archive","unplayable video"] { model.step(1); try await settle(model); guard case .unavailable = model.content else { throw ZefiError("Expected no preview for \(name): \(model.content)") } }
+        guard case .document(let page) = model.content, page.pathExtension == "txt" else { throw ZefiError(verbatim:"Web page was not shown as text") }
+        for name in ["archive","unplayable video"] { model.step(1); try await settle(model); guard case .unavailable = model.content else { throw ZefiError(verbatim:"Expected no preview for \(name): \(model.content)") } }
         model.step(1); try await settle(model)
-        guard case .confirm(900_000_000) = model.content else { throw ZefiError("A large file loaded without asking") }
+        guard case .confirm(900_000_000) = model.content else { throw ZefiError(verbatim:"A large file loaded without asking") }
         model.step(1); try expect(model.index == files.count-1,"Stepped past the last file")
         model.close(); try expect(!FileManager.default.fileExists(atPath:sheet.path) && !model.isOpen,"Preview copies were left behind")
         // A finished download previews from disk, even signed out.
         let saved = root.appendingPathComponent("saved.jpg"); try photo.write(to:saved)
         let offline = service(MemoryVault()), local = PreviewModel(drive:offline,thumbnails:ThumbnailStore(drive:offline))
         local.open([PreviewItem(file:files[0],local:saved)],at:files[0].id + saved.path); try await settle(local)
-        guard case .image = local.content else { throw ZefiError("Downloaded file did not preview from disk") }
+        guard case .image = local.content else { throw ZefiError(verbatim:"Downloaded file did not preview from disk") }
         local.close(); try expect(FileManager.default.fileExists(atPath:saved.path),"Closing a preview removed the download")
         print("PASS: images, PDFs, video, documents and Google Docs preview, and copies are removed")
     }

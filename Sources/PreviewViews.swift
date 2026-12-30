@@ -23,7 +23,7 @@ struct PreviewView: View {
         }
         .background { ArrowKeys { preview.step($0) } }
     }
-    @ViewBuilder private func arrow(_ icon: String,_ name: String,_ step: Int) -> some View {
+    @ViewBuilder private func arrow(_ icon: String,_ name: LocalizedStringKey,_ step: Int) -> some View {
         if preview.items.indices.contains(preview.index + step) {
             Button { preview.step(step) } label: { Image(systemName:icon).font(.system(size:15,weight:.semibold)).frame(width:36,height:36).background(.regularMaterial,in:Circle()).contentShape(Circle()) }
                 .buttonStyle(.plain).padding(12).help(name).accessibilityLabel(name)
@@ -31,7 +31,7 @@ struct PreviewView: View {
     }
     @ViewBuilder private var stage: some View {
         switch preview.content {
-        case .image(let image): ZoomableImage(image:image).id(ObjectIdentifier(image)).accessibilityLabel(preview.item?.file.name ?? "Image")
+        case .image(let image): ZoomableImage(image:image).id(ObjectIdentifier(image)).accessibilityLabel(preview.item?.file.name ?? String(localized:"Image"))
         case .pdf(let document): PDFPreview(document:document).id(ObjectIdentifier(document)).padding(.horizontal,gutter)
         case .media(let player): PlayerPreview(player:player).id(ObjectIdentifier(player))
         case .document(let url): DocumentPreview(url:url).id(url).padding(.horizontal,gutter)
@@ -63,7 +63,7 @@ private struct PreviewDetails: View {
             VStack(alignment:.leading,spacing:18) {
                 if facts.hasCamera { camera(facts) }
                 if facts.video != nil || facts.audio != nil || facts.frameRate != nil {
-                    section(file.mimeType.hasPrefix("audio/") ? "Audio" : "Video") {
+                    section(file.mimeType.hasPrefix("audio/") ? String(localized:"Audio") : String(localized:"Video")) {
                         if let value = facts.resolution { line("Resolution",value) }
                         if let value = facts.video { line(file.mimeType.hasPrefix("audio/") ? "Format" : "Codec",value + (facts.colour.map { " · \($0)" } ?? "")) }
                         if let value = facts.frameRate { line("Frame rate",value) }
@@ -72,7 +72,7 @@ private struct PreviewDetails: View {
                         if let value = facts.audio { line("Audio",value) }
                     }
                 }
-                section(facts.hasCamera || facts.video != nil || facts.audio != nil ? "File" : nil) {
+                section(facts.hasCamera || facts.video != nil || facts.audio != nil ? String(localized:"File") : nil) {
                     line("Kind",file.kindName)
                     if file.bytes != nil { line("Size",bytes(file.bytes)) }
                     if facts.video == nil && facts.audio == nil, let value = facts.resolution ?? file.dimensions { line(file.mimeType.hasPrefix("image/") ? "Resolution" : "Dimensions",value) }
@@ -88,7 +88,7 @@ private struct PreviewDetails: View {
     private func camera(_ facts: MediaFacts) -> some View {
         VStack(alignment:.leading,spacing:0) {
             VStack(alignment:.leading,spacing:3) {
-                HStack(spacing:6) { Image(systemName:"camera").foregroundStyle(.secondary).accessibilityHidden(true); Text(facts.camera ?? "Camera").fontWeight(.semibold).lineLimit(2) }
+                HStack(spacing:6) { Image(systemName:"camera").foregroundStyle(.secondary).accessibilityHidden(true); Text(facts.camera ?? String(localized:"Camera")).fontWeight(.semibold).lineLimit(2) }
                 if let lens = facts.lens { Text(lens).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
                 if let resolution = facts.resolution { Text(resolution).font(.callout).foregroundStyle(.secondary) }
             }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
@@ -101,12 +101,12 @@ private struct PreviewDetails: View {
                     }
                 }.padding(.vertical,8).padding(.horizontal,4)
             }
-            if let flash = facts.flash { Divider(); Text("Flash " + flash.lowercased()).font(.callout).foregroundStyle(.secondary).padding(.horizontal,12).padding(.vertical,7) }
+            if let flash = facts.flash { Divider(); Text(Self.flash(flash)).font(.callout).foregroundStyle(.secondary).padding(.horizontal,12).padding(.vertical,7) }
         }
         .background(.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:10,style:.continuous))
         .overlay { RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(.primary.opacity(0.1),lineWidth:0.5) }
         .accessibilityElement(children:.ignore)
-        .accessibilityLabel(([facts.camera,facts.lens,facts.resolution] + facts.exposure.map { Optional($0) } + [facts.flash.map { "Flash " + $0.lowercased() }]).compactMap { $0 }.joined(separator:", "))
+        .accessibilityLabel(([facts.camera,facts.lens,facts.resolution] + facts.exposure.map { Optional($0) } + [facts.flash.map(Self.flash)]).compactMap { $0 }.joined(separator:", "))
     }
     @ViewBuilder private func section<Content: View>(_ title: String?,@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment:.leading,spacing:12) {
@@ -114,9 +114,11 @@ private struct PreviewDetails: View {
             content()
         }
     }
-    private func line(_ name: String,_ value: String) -> some View {
-        VStack(alignment:.leading,spacing:2) { Text(name).font(.callout).foregroundStyle(.secondary); Text(value).textSelection(.enabled) }.accessibilityElement(children:.ignore).accessibilityLabel("\(name), \(value)")
+    private func line(_ name: LocalizedStringKey,_ value: String) -> some View {
+        VStack(alignment:.leading,spacing:2) { Text(name).font(.callout).foregroundStyle(.secondary); Text(value).textSelection(.enabled) }.accessibilityElement(children:.ignore).accessibilityLabel(Text(name) + Text(", " + value))
     }
+    // MediaFacts records whether the flash fired as "Fired" or "Off".
+    private static func flash(_ value: String) -> String { value == "Fired" ? String(localized:"Flash fired") : String(localized:"Flash off") }
 }
 // Left and right change file wherever focus is; lists, players and PDFs would otherwise take these keys.
 private struct ArrowKeys: NSViewRepresentable {

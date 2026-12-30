@@ -46,11 +46,10 @@ struct UploadSummary {
         return Double(open.filter { $0.status != .paused }.reduce(0) { $0 + $1.total - $1.sent })/speed
     }
     var title: String {
-        func items(_ list: [UploadJob]) -> String { "\(list.count) item\(list.count == 1 ? "" : "s")" }
-        if !open.isEmpty { return paused ? "Paused" : "Uploading \(items(open))" }
-        return failed.isEmpty ? "All done" : "\(items(failed)) not added"
+        if !open.isEmpty { return paused ? String(localized:"Paused") : String(localized:"Uploading \(open.count) items") }
+        return failed.isEmpty ? String(localized:"All done") : String(localized:"\(failed.count) items not added")
     }
-    var amount: String { "\(bytes(sent)) of \(bytes(total))" }
+    var amount: String { String(localized:"\(bytes(sent)) of \(bytes(total))") }
 }
 // A folder being uploaded. It is created in Drive just before its first file, once, and then reused.
 @MainActor final class UploadFolder {
@@ -115,9 +114,9 @@ extension DriveService {
     }
     nonisolated static func explain(_ error: Error,folder: DriveFile?) -> String {
         guard let failure = error as? TransferError else { return error.localizedDescription }
-        if failure.reason == "storageQuotaExceeded" { return "Your Google storage is full." }
+        if failure.reason == "storageQuotaExceeded" { return String(localized:"Your Google storage is full.") }
         if folder != nil, ["appNotAuthorizedToFile","insufficientFilePermissions","insufficientParentPermissions","notFound"].contains(failure.reason) {
-            return "You don’t have permission to add files to this folder."
+            return String(localized:"You don’t have permission to add files to this folder.")
         }
         return failure.localizedDescription
     }
@@ -153,7 +152,7 @@ extension DriveService {
             if (try? url.resourceValues(forKeys:[.isDirectoryKey]))?.isDirectory == true { addFolder(url,to:folder); continue }
             let info = Self.info(url)
             var job = UploadJob(url:url,folder:folder,total:info?.size ?? 0)
-            if info == nil { job.status = .failed; job.error = "This item can’t be uploaded." }
+            if info == nil { job.status = .failed; job.error = String(localized:"This item can’t be uploaded.") }
             jobs.append(job)
         }
         showing = true; next()
@@ -170,11 +169,11 @@ extension DriveService {
                     if item.isEmpty { added.append(UploadJob(url:item.url,folder:folder,inside:folders[item.url.path],isFolder:true,total:0)) }
                 } else {
                     var job = UploadJob(url:item.url,folder:folder,inside:parent,total:item.size ?? 0)
-                    if item.size == nil { job.status = .failed; job.error = "This item can’t be uploaded." }
+                    if item.size == nil { job.status = .failed; job.error = String(localized:"This item can’t be uploaded.") }
                     added.append(job)
                 }
             }
-            if items.isEmpty { var job = UploadJob(url:url,folder:folder,total:0); job.status = .failed; job.error = "This folder could not be read."; added.append(job) }
+            if items.isEmpty { var job = UploadJob(url:url,folder:folder,total:0); job.status = .failed; job.error = String(localized:"This folder could not be read."); added.append(job) }
             jobs += added; showing = true; next()
         }
     }
@@ -215,7 +214,7 @@ extension DriveService {
     // Another account cannot continue these, so their sessions are dropped.
     func stopAll() {
         running?.task.cancel(); running = nil; sessions = [:]
-        change { if $0.status != .completed && $0.status != .failed { $0.status = .failed; $0.sent = 0; $0.speed = 0; $0.error = "Stopped because you signed out." } }
+        change { if $0.status != .completed && $0.status != .failed { $0.status = .failed; $0.sent = 0; $0.speed = 0; $0.error = String(localized:"Stopped because you signed out.") } }
     }
     private func job(_ id: UUID) -> UploadJob? { jobs.first { $0.id == id } }
     private func update(_ id: UUID,_ change: (inout UploadJob) -> Void) { if let i = jobs.firstIndex(where:{$0.id == id}) { change(&jobs[i]) } }

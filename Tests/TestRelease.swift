@@ -42,13 +42,16 @@ extension ReliabilityTests {
         await test("D12","Resume All while signed out does not strand downloads",resumeSignedOut)
         await test("D13","showing a file that was moved or deleted says so",missingFile)
         await test("D15","folders show as a plain name, not a path",folderNames)
+        await test("D16","Google Docs, Sheets and Slides save as Office files, alone and in folders, beside existing files",exports)
+        await test("D17","a Google file too large to export says so and is not retried",exportTooLarge)
+        await test("D18","an interrupted export starts again rather than joining parts",exportRestarts)
         await test("B1","links open in every Google form, and others are refused",links)
         await test("B2","a slow folder never replaces the one opened after it",staleListing)
         await test("B3","a folder that fails to load explains why and loads on retry",listingFailure)
         await test("U1","a folder of 3,000 files uploads, pauses and resumes without freezing",largeUpload)
         await test("U2","signing out stops uploads and says why",uploadSignOut)
         await test("S1","tokens stay out of the queue file and go only to Google",tokenPrivacy)
-        if !failed.isEmpty { throw ZefiError("Release cases failed: " + failed.joined(separator:", ")) }
+        if !failed.isEmpty { throw ZefiError(verbatim:"Release cases failed: " + failed.joined(separator:", ")) }
     }
 
     func firstSignIn() async throws {
@@ -128,6 +131,7 @@ extension ReliabilityTests {
         StubProtocol.respond { request in
             let query = self.query(request)
             if query.contains("alt=media") { return self.content() }
+            if let reply = self.exported(request) { return reply }
             if query.contains("'top' in parents") {
                 if request.value(forHTTPHeaderField:"X-Goog-Drive-Resource-Keys") == "top/key" { keys.next() }
                 if !query.contains("pageToken=next") { return self.json(["nextPageToken":"next","files":[self.item("sub","Day 1",Self.folderType),self.item("one","one.bin")]]) }
@@ -139,11 +143,11 @@ extension ReliabilityTests {
         let downloads = manager(drive,"folders")
         await downloads.enqueue([DriveFile(id:"top",name:"Trip",mimeType:Self.folderType,resourceKey:"key")])
         let base = downloads.directory
-        try expect(Set(downloads.jobs.map { String($0.path.dropFirst(base.count)) }) == ["/Trip/Day 1/deep.bin","/Trip/one.bin","/Trip/two.bin"],"Wrong files: \(downloads.jobs.map(\.path))")
+        try expect(Set(downloads.jobs.map { String($0.path.dropFirst(base.count)) }) == ["/Trip/Day 1/deep.bin","/Trip/one.bin","/Trip/two.bin","/Trip/Notes.docx"],"Wrong files: \(downloads.jobs.map(\.path))")
         try expect(keys.value == 2,"The shared folder's key was not sent with every page")
-        try expect(downloads.recentJobs.count == 3 && downloads.toast?.contains("3 items skipped") == true,"Wrong summary: \(downloads.toast ?? "none")")
+        try expect(downloads.recentJobs.count == 4 && downloads.toast?.contains("2 items skipped") == true,"Wrong summary: \(downloads.toast ?? "none")")
         try await wait("files") { downloads.jobs.allSatisfy { $0.status == .completed } }
-        for job in downloads.jobs { try expect(try Data(contentsOf:job.destination) == ten,"\(job.path) is wrong") }
+        for job in downloads.jobs { try expect(try Data(contentsOf:job.destination) == (job.file.isNative ? exportBody("docx") : ten),"\(job.path) is wrong") }
     }
     func threeAtOnce() async throws {
         let drive = try await ready()
@@ -295,7 +299,7 @@ extension ReliabilityTests {
         let downloads = manager(drive,"signed-out"); let saved = drive.token
         downloads.jobs = [DownloadJob(file:file("a.bin"),path:downloads.directory + "/a.bin",status:.paused,total:10)]
         drive.signOut(); downloads.resumeAll()
-        try expect(downloads.jobs[0].status == .paused,"It shows as \(downloads.jobs[0].status.title), but nothing can start it")
+        try expect(downloads.jobs[0].status == .paused,"It shows as \(downloads.jobs[0].status.rawValue), but nothing can start it")
         drive.token = saved; downloads.resumeAll()
         try await wait("finish") { downloads.jobs[0].status == .completed }
     }
@@ -321,7 +325,7 @@ extension ReliabilityTests {
         }
         for link in ["https://drive.google.com/file/d/Ab_1-x/view?usp=sharing","https://drive.google.com/drive/folders/Ab_1-x","https://drive.google.com/drive/u/1/folders/Ab_1-x?usp=drive_link","https://drive.google.com/open?id=Ab_1-x","https://docs.google.com/document/d/Ab_1-x/edit#heading","  Ab_1-x \n","drive.google.com/file/d/Ab_1-x/view"] {
             do { let found = try await drive.resolve(link); try expect(found.id == "Ab_1-x","\(link) opened \(found.id)") }
-            catch { throw ZefiError("\(link): \(error.localizedDescription)") }
+            catch { throw ZefiError(verbatim:"\(link): \(error.localizedDescription)") }
         }
         let keyed = try await drive.resolve("https://drive.google.com/drive/folders/Ab_1-x?resourcekey=0-abc")
         try expect(keyed.resourceKey == "0-abc" && lock.withLock { asked.last?.1 } == "Ab_1-x/0-abc","The link's key was lost")
@@ -331,7 +335,7 @@ extension ReliabilityTests {
             try expect(refused,"“\(link)” was accepted")
         }
         try expect(lock.withLock { asked.count } == before,"A refused link was still sent to Google")
-        do { _ = try await drive.resolve("missing1"); throw ZefiError("A missing file opened") }
+        do { _ = try await drive.resolve("missing1"); throw ZefiError(verbatim:"A missing file opened") }
         catch { try expect(!error.localizedDescription.contains("Simulated"),"A missing file shows Google's raw error: \(error.localizedDescription)") }
     }
     func staleListing() async throws {

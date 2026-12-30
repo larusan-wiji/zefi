@@ -4,11 +4,18 @@ import UniformTypeIdentifiers
 enum Place: Hashable { case drive, shared, link, downloads
     var showsFiles: Bool { self != .downloads }
     // Sidebar names stay at one or two words.
-    var title: String { switch self { case .drive: "My Drive"; case .shared: "Shared"; case .link: "Linked"; case .downloads: "Downloads" } }
+    var title: String { switch self { case .drive: String(localized:"My Drive"); case .shared: String(localized:"Shared"); case .link: String(localized:"Linked"); case .downloads: String(localized:"Downloads") } }
 }
 enum FileKind: String, CaseIterable, Identifiable {
     case folder = "Folders", image = "Images", video = "Videos", audio = "Audio", document = "Documents", other = "Other"
     var id: String { rawValue }
+    var title: String {
+        switch self { case .folder: String(localized:"Folders"); case .image: String(localized:"Images"); case .video: String(localized:"Videos"); case .audio: String(localized:"Audio"); case .document: String(localized:"Documents"); case .other: String(localized:"Other") }
+    }
+    // Shown when the filter hides everything in a folder.
+    var nothingHere: String {
+        switch self { case .folder: String(localized:"No folders here"); case .image: String(localized:"No images here"); case .video: String(localized:"No videos here"); case .audio: String(localized:"No audio here"); case .document: String(localized:"No documents here"); case .other: String(localized:"No other files here") }
+    }
 }
 extension DriveFile {
     // Drive often reports a generic type for uploads, so fall back to the file extension.
@@ -29,12 +36,13 @@ extension DriveFile {
     }
     var kindName: String {
         switch mimeType {
-        case "application/vnd.google-apps.folder": return "Folder"
-        case "application/vnd.google-apps.document": return "Google Doc"
-        case "application/vnd.google-apps.spreadsheet": return "Google Sheet"
-        case "application/vnd.google-apps.presentation": return "Google Slides"
-        case "application/vnd.google-apps.shortcut": return "Shortcut"
-        default: return isNative ? "Google file" : type?.localizedDescription ?? "File"
+        case "application/vnd.google-apps.folder": return String(localized:"Folder")
+        case "application/vnd.google-apps.document": return String(localized:"Google Doc")
+        case "application/vnd.google-apps.spreadsheet": return String(localized:"Google Sheet")
+        case "application/vnd.google-apps.presentation": return String(localized:"Google Slides")
+        case "application/vnd.google-apps.drawing": return String(localized:"Google Drawing")
+        case "application/vnd.google-apps.shortcut": return String(localized:"Shortcut")
+        default: return isNative ? String(localized:"Google file") : type?.localizedDescription ?? String(localized:"File")
         }
     }
     var modified: Date? { modifiedTime.flatMap { (try? Date($0,strategy:Date.ISO8601FormatStyle(includingFractionalSeconds:true))) ?? (try? Date($0,strategy:.iso8601)) } }
@@ -102,7 +110,7 @@ enum Adding: String, Identifiable, CaseIterable { case folder, files, wholeFolde
         if place == .link { path = []; reload(fresh:true) } else { place = .link }
     }
     // depth 0 is the place itself; depth n is the nth folder in the path.
-    func go(to depth: Int) { guard depth < path.count else { return }; path = Array(path.prefix(depth)); reload(fresh:true) }
+    func go(to depth: Int) { guard depth >= 0, depth < path.count else { return }; path = Array(path.prefix(depth)); reload(fresh:true) }
     func back() { go(to:path.count - 1) }
     func signedOut() { generation = UUID(); cache = [:]; recent = [:]; linked = nil; path = []; files = []; visible = []; selection = []; loading = false; error = nil; if place == .link { place = .drive } }
     func reload(fresh: Bool = false) {

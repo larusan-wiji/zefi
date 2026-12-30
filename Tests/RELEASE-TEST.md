@@ -1,8 +1,8 @@
 # Zefi release test
 
-Version 0.3.0 (build 4), tested 25 December 2026 on macOS 27.2, Apple silicon.
+Version 0.3.0 (build 4), tested 30 December 2026 on macOS 27.2, Apple silicon.
 
-**56 backend checks, 131 window checks in dark and again in light, and 7 package checks. All pass.**
+**59 backend checks, the language file check, 131 window checks in dark and again in light, and 7 package checks. All pass. K6 was not run this time, because no configured build was made.**
 
 These use a simulated Google. They do not prove that Google itself, or a real Drive, behaves the same way. The sections near the end say what was and was not checked with a real account.
 
@@ -11,6 +11,7 @@ These use a simulated Google. They do not prove that Google itself, or a real Dr
 ./Tests/run.sh      # Backend, about 1 minute
 ./Tests/window.sh   # Every screen in dark and light, about 5 minutes. A test window opens; leave it alone.
 ./build.sh && ./Tests/bundle.sh   # The finished app
+LANGUAGE=es ./Tests/window.sh dark   # Pictures of every screen in Spanish. The checks look for English names, so expect them to fail.
 ```
 Pictures of every screen are saved in `.build-cache/window`. Look through them after a design change: a test can press a button but cannot tell whether it looks right.
 
@@ -23,6 +24,9 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | D12 | Resume All while signed out left downloads waiting for ever | They stay paused until sign-in |
 | D13 | Show in Finder did nothing if the file was moved or deleted | Says so |
 | D15 | Folders show as a plain name, not a path | Pass |
+| D16 | Google Docs, Sheets and Slides save as Office files, alone and in folders, beside existing files | Pass |
+| D17 | A Google file too large to export says so and is not retried | Pass |
+| D18 | An interrupted export starts again rather than joining parts | Pass |
 | B1 | Links without `https://` were refused, and a dead link showed Google's raw error | Opens, or explains |
 | A1 | Refusing on Google's page showed `access_denied` | Explained in words |
 | M1 | Menu items that could not work did nothing. New Window opened a second window onto the same data | Greyed out. New Window removed |
@@ -122,7 +126,7 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | G10 | Selecting shows how many, how big, and where it goes | Pass |
 | G11 | Escape clears the selection | Pass |
 | G12 | Command-A selects everything | Pass |
-| G13 | Google files that cannot be saved cannot be downloaded | Pass |
+| G13 | A Google Doc can be downloaded, as a Word file | Pass |
 | G14 | The list shows name, kind, date and size | Pass |
 | G15 | Shared has no plus button | Pass |
 | G16 | The plus button returns in My Drive | Pass |
@@ -165,7 +169,7 @@ Pictures of every screen are saved in `.build-cache/window`. Look through them a
 | V4 | Space closes the preview | Pass |
 | V5 | Video plays in the window | Pass |
 | V6 | A PDF opens | Pass |
-| V7 | A Google Doc opens, without offering a download | Pass |
+| V7 | A Google Doc opens, and offers a Word download | Pass |
 | V8 | Text and Office files open | Pass |
 | V9 | A very large preview asks first | Pass |
 | V10 | A protected file says why it cannot open | Pass |
@@ -287,10 +291,18 @@ These drops are made by the test, not a real mouse. A real drag starts and shows
 | K1 | Name, version and minimum macOS are set | Pass |
 | K2 | The app icon is included | Pass |
 | K3 | The signature is valid (a local signature, not Apple's) | Pass |
-| K4 | Built for macOS 14 and later on Apple silicon | Pass |
-| K5 | Only the app, icon and Google client are inside | Pass |
-| K6 | The Google client holds only its ID and secret, never a user token | Pass |
+| K4 | Built for macOS 14 and later on Apple silicon and Intel | Pass |
+| K5 | Only the app, icon, language files and Google client are inside | Pass |
+| K6 | The Google client holds only its ID and secret, never a user token | Not run (no configured build) |
 | K7 | The source folder holds no credentials | Pass |
+| K8 | English and every language in Localization are inside | Pass |
+
+## Language files
+`Tests/strings.sh`, run by `Tests/run.sh`, compiles Zefi and lists every string the screens use. English must have all of them, and every translation must keep the same `%@` and `%lld` placeholders. The backend tests read the English files, so plural forms such as "1 item" are checked too.
+| Language | Result |
+|---|---|
+| English | All strings, the default |
+| Spanish | All strings, with its own plural forms. Seen on every screen the window test reaches in Spanish |
 
 ## Checked with a real account in this build
 | Case | Result |
@@ -308,6 +320,9 @@ Tick these before giving Zefi to anyone.
 - [ ] Upload a folder, and drag a file into a shared folder you can edit.
 - [ ] Right-click a file and use each item.
 - [ ] Run Zefi on a Mac with macOS 14 or 15. It was only run on macOS 27.2. The toolbar, sidebar and panel are drawn differently there.
+- [ ] Sign in and download a file on an Intel Mac. The app is built for Intel, but has never run on one.
+- [ ] Download a real Google Doc, Sheet and Slides file, and open each in Word, Excel and PowerPoint or Pages, Numbers and Keynote.
+- [ ] Switch the Mac to Spanish, open Zefi, and look for English or cut-off text.
 - [ ] Drag a file onto a folder with the real mouse, then press Undo.
 - [ ] Move a file Zefi didn't add, and read Google's full access page before agreeing.
 - [ ] Give a folder a colour and an icon. Check the colour at drive.google.com, and the icon after quitting and reopening Zefi.

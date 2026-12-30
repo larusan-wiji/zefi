@@ -26,7 +26,13 @@ Path(sys.argv[2]).write_text(json.dumps(resource))
 PY_CLIENT
 fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -module-cache-path "$PWD/.build-cache" -target arm64-apple-macos14.0 -swift-version 5 -O -parse-as-library Sources/*.swift -o "$APP/Contents/MacOS/Zefi" -framework SwiftUI -framework AppKit -framework Security -framework Network -framework CryptoKit
+# One app for both kinds of Mac: build each architecture, then join them.
+PARTS="$(mktemp -d)"
+trap 'rm -rf "$PARTS"; [[ -z "$CLIENT_CONFIG" ]] || rm -f "$CLIENT_CONFIG"' EXIT
+for arch in arm64 x86_64; do
+    swiftc -module-cache-path "$PWD/.build-cache" -target "$arch-apple-macos14.0" -swift-version 5 -O -parse-as-library Sources/*.swift -o "$PARTS/Zefi-$arch" -framework SwiftUI -framework AppKit -framework Security -framework Network -framework CryptoKit
+done
+lipo -create "$PARTS/Zefi-arm64" "$PARTS/Zefi-x86_64" -output "$APP/Contents/MacOS/Zefi"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -35,6 +41,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.zefi.personal</string>
 <key>CFBundleName</key><string>Zefi</string>
 <key>CFBundleDisplayName</key><string>Zefi</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>CFBundleVersion</key><string>4</string>
@@ -50,6 +57,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 test -f Zefi.icns
 cp Zefi.icns "$APP/Contents/Resources/Zefi.icns"
+# Zefi's text in each language. English is the default.
+test -f Localization/en.lproj/Localizable.strings
+rm -rf "$APP/Contents/Resources/"*.lproj
+cp -R Localization/*.lproj "$APP/Contents/Resources/"
 if [[ -n "$CLIENT_CONFIG" ]]; then
     install -m 644 "$CLIENT_CONFIG" "$APP/Contents/Resources/ZefiOAuthClient.json"
 else

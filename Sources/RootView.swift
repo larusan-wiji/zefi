@@ -35,7 +35,7 @@ import UniformTypeIdentifiers
         // Another account may have been chosen on Google's page, and the folder belongs to the first one.
         if let waiting = dropped { dropped = nil; if waiting.account == drive.email { upload(waiting.files,to:waiting.folder) }; return }
         let folder = browser.folder, panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true; panel.canChooseDirectories = kind == .wholeFolder; panel.canChooseFiles = kind == .files; panel.prompt = "Upload"; panel.message = "Choose \(kind == .files ? "files" : "a folder") to add to “\(browser.title)”"
+        panel.allowsMultipleSelection = true; panel.canChooseDirectories = kind == .wholeFolder; panel.canChooseFiles = kind == .files; panel.prompt = String(localized:"Upload"); panel.message = kind == .files ? String(localized:"Choose files to add to “\(browser.title)”") : String(localized:"Choose a folder to add to “\(browser.title)”")
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         uploads.add(panel.urls,to:folder)
     }
@@ -145,10 +145,10 @@ struct RootView: View {
         window.setFrame(frame,display:true,animate:false)
     }
     private var subtitle: String {
-        if preview.isOpen { return preview.items.count > 1 ? "\(preview.index + 1) of \(preview.items.count)" : "" }
+        if preview.isOpen { return preview.items.count > 1 ? String(localized:"\(preview.index + 1) of \(preview.items.count)") : "" }
         guard browsing, !browser.loading, browser.error == nil else { return "" }
         let shown = browser.visible.count, all = browser.files.count
-        return shown == all ? "\(all) item\(all == 1 ? "" : "s")" : "\(shown) of \(all) items"
+        return shown == all ? String(localized:"\(all) items") : String(localized:"\(shown) of \(all) items")
     }
     @ViewBuilder private var page: some View {
         if browser.place == .downloads { DownloadsView(services:services) }
@@ -177,7 +177,7 @@ struct RootView: View {
             Menu {
                 Picker("Show",selection:$browser.kind) {
                     Text("Everything").tag(FileKind?.none)
-                    ForEach(FileKind.allCases) { Text($0.rawValue).tag(FileKind?.some($0)) }
+                    ForEach(FileKind.allCases) { Text($0.title).tag(FileKind?.some($0)) }
                 }.pickerStyle(.inline)
                 Picker("Sort by",selection:Binding(get:{browser.order.first ?? BrowserModel.byName},set:{browser.order = [$0]})) {
                     Text("Name").tag(BrowserModel.byName); Text("Newest first").tag(BrowserModel.byDate); Text("Largest first").tag(BrowserModel.bySize)
@@ -219,11 +219,11 @@ private struct RepeatQuestion: ViewModifier {
     @ObservedObject var manager: DownloadManager
     func body(content: Content) -> some View {
         let files = manager.repeats?.files ?? [], one = files.count == 1 ? files[0] : nil
-        content.alert(one.map { "“\($0.file.name)” is already on this Mac" } ?? "\(files.count) files are already on this Mac",isPresented:Binding(get:{manager.repeats != nil},set:{ if !$0 { manager.repeats = nil } })) {
+        content.alert(one.map { String(localized:"“\($0.file.name)” is already on this Mac") } ?? String(localized:"\(files.count) files are already on this Mac"),isPresented:Binding(get:{manager.repeats != nil},set:{ if !$0 { manager.repeats = nil } })) {
             Button("Skip",role:.cancel){manager.repeats = nil}
             if let one { Button("Show in Finder"){manager.repeats = nil; manager.reveal(one.path)} }
             Button("Download Again"){if let request = manager.repeats {manager.downloadAgain(request)}}
-        } message: { Text(one.map { "It’s in \(folderName(($0.path as NSString).deletingLastPathComponent)). Downloading it again adds a second copy. The first one stays as it is." } ?? "Downloading them again adds second copies. The first ones stay as they are.") }
+        } message: { Text(one.map { String(localized:"It’s in \(folderName(($0.path as NSString).deletingLastPathComponent)). Downloading it again adds a second copy. The first one stays as it is.") } ?? String(localized:"Downloading them again adds second copies. The first ones stay as they are.")) }
     }
 }
 struct DownloadButton: View {
@@ -235,7 +235,7 @@ struct DownloadButton: View {
         switch index.status[item.file.id] {
         case nil where saved != nil, .completed where saved != nil: Button("Show in Finder"){services.manager.reveal(saved!)}
         case .some(let status) where status != .failed: Button(status == .paused ? "Paused" : "Downloading…"){}.disabled(true)
-        default: Button("Download"){services.download([item.file])}.disabled(!item.file.downloadable).help(item.file.downloadable ? "Download the original file" : "This file can’t be downloaded")
+        default: Button("Download"){services.download([item.file])}.disabled(!item.file.downloadable).help(item.file.downloadable ? item.file.downloadHelp : String(localized:"This file can’t be downloaded"))
         }
     }
     private var saved: String? { if case .current(let path) = local.copies[item.file.id] { path } else { nil } }
@@ -323,8 +323,8 @@ private struct Sidebar: View {
         .listStyle(.sidebar)
         .safeAreaInset(edge:.bottom,spacing:0) {
             // While signed out, the sign-in page offers sign-in; the sidebar only does so beside Downloads.
-            if drive.connected { account([drive.name,drive.email].first { !$0.isEmpty } ?? "Google account","person.crop.circle.fill",drive.photo) { openSettings() }.help(drive.email.isEmpty ? "Account and download settings" : "\(drive.email) – account and download settings") }
-            else if !browser.place.showsFiles { account("Sign In","person.crop.circle.badge.plus") { browser.place = .drive } }
+            if drive.connected { account([drive.name,drive.email].first { !$0.isEmpty } ?? String(localized:"Google account"),"person.crop.circle.fill",drive.photo) { openSettings() }.help(drive.email.isEmpty ? "Account and download settings" : "\(drive.email) – account and download settings") }
+            else if !browser.place.showsFiles { account(String(localized:"Sign In"),"person.crop.circle.badge.plus") { browser.place = .drive } }
         }
     }
     private func account(_ title: String,_ icon: String,_ photo: NSImage? = nil,action: @escaping () -> Void) -> some View {
@@ -469,19 +469,19 @@ struct SettingsView: View {
     @LegacyState private var confirmSignOut = false
     @LegacyState private var freeSpace: Int64?
     @Environment(\.controlActiveState) private var windowState
-    private var accountName: String { drive.connected ? [drive.name,drive.email].first { !$0.isEmpty } ?? "Google account" : "Not signed in" }
+    private var accountName: String { drive.connected ? [drive.name,drive.email].first { !$0.isEmpty } ?? String(localized:"Google account") : String(localized:"Not signed in") }
     private var accountDetail: String {
-        if !drive.connected { return "Sign in from the main window." }
-        return drive.name.isEmpty || drive.email.isEmpty ? "Connected to Google Drive" : drive.email
+        if !drive.connected { return String(localized:"Sign in from the main window.") }
+        return drive.name.isEmpty || drive.email.isEmpty ? String(localized:"Connected to Google Drive") : drive.email
     }
     private var storageDetail: String? {
         guard let storage = drive.storage, let used = storage.usedBytes else { return nil }
         let amount = used.formatted(.byteCount(style:.binary))
-        return storage.limitBytes.map { "\(amount) of \($0.formatted(.byteCount(style:.binary))) used" } ?? "\(amount) used"
+        return storage.limitBytes.map { String(localized:"\(amount) of \($0.formatted(.byteCount(style:.binary))) used") } ?? String(localized:"\(amount) used")
     }
     private var folderDetail: String {
         let name = folderName(manager.directory)
-        return freeSpace.map { "\(name) · \($0.formatted(.byteCount(style:.file))) free" } ?? name
+        return freeSpace.map { String(localized:"\(name) · \($0.formatted(.byteCount(style:.file))) free") } ?? name
     }
     var body: some View {
         Form {
@@ -495,8 +495,8 @@ struct SettingsView: View {
                     Spacer(minLength:12)
                     if drive.connected { Button("Sign Out…"){confirmSignOut = true} }
                 }.padding(.vertical,4)
-                if let storageDetail { row("internaldrive.fill","Google storage",storageDetail) { EmptyView() } }
-                if drive.connected { row("lock.fill",drive.canMoveAnything ? "Full access" : drive.canAdd ? "Can add files" : "Read-only access",(drive.canMoveAnything ? "Zefi uses this only to add files and to move what you choose." : drive.canAdd ? "Zefi can add files, but can’t change or delete anything it didn’t add." : "Zefi can’t change or delete anything in your Drive.") + " Your sign-in stays in this Mac’s Keychain.") { EmptyView() } }
+                if let storageDetail { row("internaldrive.fill",String(localized:"Google storage"),storageDetail) { EmptyView() } }
+                if drive.connected { row("lock.fill",drive.canMoveAnything ? String(localized:"Full access") : drive.canAdd ? String(localized:"Can add files") : String(localized:"Read-only access"),(drive.canMoveAnything ? String(localized:"Zefi uses this only to add files and to move what you choose.") : drive.canAdd ? String(localized:"Zefi can add files, but can’t change or delete anything it didn’t add.") : String(localized:"Zefi can’t change or delete anything in your Drive.")) + " " + String(localized:"Your sign-in stays in this Mac’s Keychain.")) { EmptyView() } }
                 if !drive.hasBundledClient {
                     LabeledContent("Google client") {
                         Text(drive.client == nil ? "Not set up" : "Ready").foregroundStyle(.secondary)
@@ -514,7 +514,7 @@ struct SettingsView: View {
                 if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             }
             Section("Downloads") {
-                row("folder.fill","Save to",folderDetail) { Button("Choose…"){manager.chooseDirectory()} }.help(manager.directory)
+                row("folder.fill",String(localized:"Save to"),folderDetail) { Button("Choose…"){manager.chooseDirectory()} }.help(manager.directory)
             }
         }.formStyle(.grouped).scrollDisabled(true).scrollIndicators(.never).frame(width:520).fixedSize(horizontal:false,vertical:true)
         .onChange(of:windowState,initial:true) { updateFreeSpace() }
@@ -541,9 +541,9 @@ struct SettingsView: View {
         freeSpace = [values?.volumeAvailableCapacityForImportantUsage,values?.volumeAvailableCapacity.map(Int64.init)].compactMap { $0 }.first { $0 > 0 }
     }
     private func importClient() {
-        let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]; panel.prompt = "Import"
+        let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]; panel.prompt = String(localized:"Import")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try drive.importClient(url); problem = nil } catch { problem = "That file isn’t a Google Desktop client: " + error.localizedDescription }
+        do { try drive.importClient(url); problem = nil } catch { problem = String(localized:"That file isn’t a Google Desktop client: \(error.localizedDescription)") }
     }
 }
 

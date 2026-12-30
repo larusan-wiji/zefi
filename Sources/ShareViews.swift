@@ -39,21 +39,21 @@ struct FolderStylePicker: View {
             VStack(alignment:.leading,spacing:8) {
                 heading("Colour")
                 LazyVGrid(columns:Array(repeating:GridItem(.fixed(22),spacing:8),count:13),alignment:.leading,spacing:8) {
-                    swatch(nil,Color(.sRGB,red:0.36,green:0.68,blue:0.96),"Standard colour")
-                    ForEach(Array(colors.enumerated()),id:\.element) { n,value in swatch(value,Color(hex:value) ?? .gray,"Colour \(n + 1)") }
+                    swatch(nil,Color(.sRGB,red:0.36,green:0.68,blue:0.96),String(localized:"Standard colour"))
+                    ForEach(Array(colors.enumerated()),id:\.element) { n,value in swatch(value,Color(hex:value) ?? .gray,String(localized:"Colour \(n + 1)")) }
                 }
             }
             VStack(alignment:.leading,spacing:8) {
                 heading("Icon")
                 LazyVGrid(columns:Array(repeating:GridItem(.fixed(36),spacing:8),count:8),alignment:.leading,spacing:8) {
-                    icon(nil,"nosign","No icon")
+                    icon(nil,"nosign",String(localized:"No icon"))
                     ForEach(Array(DriveFile.folderSymbols),id:\.key) { icon($0.key,$0.key,$0.value) }
                 }
                 Text("Icons show in Zefi. Colours show everywhere in Google Drive.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
-    private func heading(_ text: String) -> some View { Text(text).font(.callout.weight(.medium)).foregroundStyle(.secondary) }
+    private func heading(_ text: LocalizedStringKey) -> some View { Text(text).font(.callout.weight(.medium)).foregroundStyle(.secondary) }
     private func swatch(_ value: String?,_ fill: Color,_ name: String) -> some View {
         let chosen = color?.lowercased() == value?.lowercased()
         return Button { color = value } label: {
@@ -83,7 +83,7 @@ struct AccessRequest: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text(drive.signingIn ? "Finish in your browser" : "Let Zefi make changes?").font(.title3.weight(.semibold))
-            Text(drive.signingIn ? "Choose the same Google account there, then come back to Zefi." : why + " needs full access to your Drive, so Google will show a stronger warning. Zefi only changes what you ask it to.")
+            Text(drive.signingIn ? String(localized:"Choose the same Google account there, then come back to Zefi.") : String(localized:"\(why) needs full access to your Drive, so Google will show a stronger warning. Zefi only changes what you ask it to."))
                 .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
                 Spacer()
@@ -114,7 +114,7 @@ struct ColorSheet: View {
     }
     private var changed: Bool { request.folders.contains { $0.color != color?.lowercased() || $0.symbol != symbol } }
     var body: some View {
-        Group { if drive.canChange(request.folders) || allowed { chooser } else { AccessRequest(drive:drive,why:"Changing a folder’s colour or icon",cancel:{dismiss()},allowed:{allowed = true}) } }.padding(22).frame(width:440)
+        Group { if drive.canChange(request.folders) || allowed { chooser } else { AccessRequest(drive:drive,why:String(localized:"Changing a folder’s colour or icon"),cancel:{dismiss()},allowed:{allowed = true}) } }.padding(22).frame(width:440)
     }
     private var chooser: some View {
         VStack(alignment:.leading,spacing:18) {
@@ -122,7 +122,7 @@ struct ColorSheet: View {
                 FolderIcon(color:color,symbol:symbol).frame(width:48,height:48)
                 VStack(alignment:.leading,spacing:2) {
                     Text("Colour & Icon").font(.title3.weight(.semibold))
-                    Text(request.folders.count == 1 ? request.folders[0].name : "\(request.folders.count) folders").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(request.folders.count == 1 ? request.folders[0].name : String(localized:"\(request.folders.count) folders")).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
             }
             FolderStylePicker(colors:drive.palette,color:$color,symbol:$symbol)
@@ -139,7 +139,7 @@ struct ColorSheet: View {
         Task {
             defer { saving = false }
             do { for folder in request.folders { services.browser.update(try await drive.style(folder,color:color,symbol:symbol)) }; dismiss() }
-            catch { problem = DriveService.isRefusal(error) ? "You don’t have permission to change this folder." : error.localizedDescription }
+            catch { problem = DriveService.isRefusal(error) ? String(localized:"You don’t have permission to change this folder.") : error.localizedDescription }
         }
     }
 }
@@ -160,7 +160,7 @@ struct ShareSheet: View {
     // Google's answer can reflect a missing permission, so it only counts once Zefi has full access.
     private var canShare: Bool { hasAccess && !model.hidden && !(drive.canMoveAnything && model.file.capabilities?.canShare == false) }
     var body: some View {
-        Group { if asking { AccessRequest(drive:drive,why:"Changing who can open something",cancel:{asking = false},allowed:{asking = false; Task { await model.load() }}) } else { content } }
+        Group { if asking { AccessRequest(drive:drive,why:String(localized:"Changing who can open something"),cancel:{asking = false},allowed:{asking = false; Task { await model.load() }}) } else { content } }
             .padding(22).frame(width:480)
             .task { model.changed = { [weak browser = services.browser] in browser?.update($0) }; await model.load() }
     }
@@ -216,7 +216,7 @@ struct ShareSheet: View {
         HStack(spacing:10) {
             Image(systemName:person.type == "user" ? "person.crop.circle.fill" : "person.2.circle.fill").font(.system(size:26)).foregroundStyle(.secondary).accessibilityHidden(true)
             VStack(alignment:.leading,spacing:1) {
-                Text(person.name + (person.emailAddress != nil && person.emailAddress == drive.email ? " (you)" : "")).lineLimit(1).truncationMode(.middle)
+                Text(person.emailAddress != nil && person.emailAddress == drive.email ? String(localized:"\(person.name) (you)") : person.name).lineLimit(1).truncationMode(.middle)
                 if let email = person.emailAddress, email != person.name { Text(email).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
             }
             Spacer(minLength:8)
@@ -225,7 +225,7 @@ struct ShareSheet: View {
                     ForEach(ShareRole.allCases) { new in Button { Task { await model.setRole(new,person) } } label: { if new == role { Label(new.title,systemImage:"checkmark") } else { Text(new.title) } }.disabled(new == role) }
                     Divider(); Button("Remove Access",role:.destructive){Task { await model.remove(person) }}
                 }.menuStyle(.borderlessButton).fixedSize().disabled(model.busy).accessibilityLabel("\(person.name), \(role.title)")
-            } else { Text(ShareRole.title(person.role)).foregroundStyle(.secondary).help(person.isInherited ? "This access comes from the folder it’s in" : "") }
+            } else { Text(ShareRole.title(person.role)).foregroundStyle(.secondary).help(person.isInherited ? String(localized:"This access comes from the folder it’s in") : "") }
         }.padding(.vertical,6)
     }
     private var general: some View {
@@ -249,7 +249,7 @@ struct ShareSheet: View {
             }
         }
     }
-    private func heading(_ text: String) -> some View { Text(text).font(.callout.weight(.semibold)) }
+    private func heading(_ text: LocalizedStringKey) -> some View { Text(text).font(.callout.weight(.semibold)) }
     private func send() {
         guard let list = ShareModel.addresses(emails) else { return }
         Task { let left = await model.invite(list,as:role,notify:notify,message:message); emails = left.joined(separator:", "); if left.isEmpty { message = "" } }

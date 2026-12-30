@@ -64,7 +64,7 @@ struct AddSheet: View {
 }
 // The small buttons at the end of upload and download rows. Big enough to hit easily, with a highlight under the pointer.
 struct RowButton: View {
-    let icon: String, name: String
+    let icon: String, name: LocalizedStringKey
     let run: () -> Void
     @LegacyState private var hovering = false
     var body: some View {
@@ -87,7 +87,7 @@ struct LocalThumbnail: View {
     }
 }
 extension Adding {
-    var title: String { switch self { case .folder: "New Folder"; case .files: "File Upload"; case .wholeFolder: "Folder Upload" } }
+    var title: String { switch self { case .folder: String(localized:"New Folder"); case .files: String(localized:"File Upload"); case .wholeFolder: String(localized:"Folder Upload") } }
     var symbol: String {
         switch self {
         case .folder: return "folder.badge.plus"

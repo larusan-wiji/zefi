@@ -5,10 +5,13 @@ import Security
 import CryptoKit
 import Network
 
+// Messages are written in English and read from the language files, so they appear in the language of the Mac.
 struct ZefiError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
-    init(_ message: String) { self.message = message }
+    init(_ message: String.LocalizationValue) { self.message = String(localized:message) }
+    // For text that is already in the right language, such as another error's description.
+    init(verbatim message: String) { self.message = message }
 }
 struct OAuthClient: Codable {
     let client_id: String
@@ -45,12 +48,12 @@ enum Vault {
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {
             var new = query; new[kSecValueData as String] = data
-            guard SecItemAdd(new as CFDictionary, nil) == errSecSuccess else { throw ZefiError("Could not save credentials in Keychain.") }
-        } else if status != errSecSuccess { throw ZefiError("Could not update credentials in Keychain.") }
+            guard SecItemAdd(new as CFDictionary, nil) == errSecSuccess else { throw ZefiError("Could not save your sign-in in the Keychain.") }
+        } else if status != errSecSuccess { throw ZefiError("Could not update your sign-in in the Keychain.") }
     }
     static func remove(_ key: String) throws {
         let status = SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.zefi.personal", kSecAttrAccount as String: key] as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw ZefiError("Could not remove credentials from Keychain.") }
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw ZefiError("Could not remove your sign-in from the Keychain.") }
     }
 }
 // Credential access is injectable so tests never touch the real Keychain.
@@ -61,6 +64,9 @@ struct CredentialStore {
     static let keychain = CredentialStore(load: Vault.load, save: Vault.save, remove: Vault.remove)
     func value<T: Decodable>(_ key: String, as type: T.Type) -> T? { load(key).flatMap { try? JSONDecoder().decode(type, from: $0) } }
     func store<T: Encodable>(_ key: String, _ value: T) throws { try save(key, JSONEncoder().encode(value)) }
+}
+func escapeHTML(_ text: String) -> String {
+    text.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;")
 }
 func randomURLSafe(_ count: Int = 32) -> String {
     var bytes = [UInt8](repeating: 0, count: count)
@@ -106,14 +112,15 @@ final class OAuthCallback {
                 let error = items.first { $0.name == "error" }?.value
                 let valid = returnedState == state && components?.path == "/"
                 let success = valid && code != nil
+                let heading = success ? String(localized:"You’re connected.") : String(localized:"Sign-in not completed."), next = String(localized:"Return to Zefi to continue.")
                 let body = """
-                <!doctype html><html><meta charset="utf-8"><title>Zefi</title><body style="font:18px -apple-system;padding:60px;background:#f5f5f7;color:#202126"><h1>\(success ? "You're connected." : "Sign-in not completed.")</h1><p>Return to Zefi to continue.</p></body></html>
+                <!doctype html><html><meta charset="utf-8"><title>Zefi</title><body style="font:18px -apple-system;padding:60px;background:#f5f5f7;color:#202126"><h1>\(escapeHTML(heading))</h1><p>\(escapeHTML(next))</p></body></html>
                 """
                 let response = "HTTP/1.1 \(success ? "200 OK" : "400 Bad Request")\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                 connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in
                     connection.cancel()
                     if valid, let code { finish(.success(code)) }
-                    else if valid, let error { finish(.failure(ZefiError(error == "access_denied" ? "Google did not give Zefi access. Try again and choose Continue on Google’s page." : "Google sign-in: \(error)"))) }
+                    else if valid, let error { finish(.failure(error == "access_denied" ? ZefiError("Google did not give Zefi access. Try again and choose Continue on Google’s page.") : ZefiError("Google sign-in: \(error)"))) }
                 })
             }
         }
@@ -146,7 +153,7 @@ struct DriveFile: Codable, Identifiable, Hashable {
     // Zefi's own folder icon. Drive has none, so it is kept where only Zefi reads it.
     var appProperties: [String:String]?
     var symbol: String? { appProperties?["zefiSymbol"].flatMap { name in Self.folderSymbols.contains { $0.key == name } ? name : nil } }
-    static let folderSymbols: KeyValuePairs<String,String> = ["photo":"Photos","film":"Videos","music.note":"Music","doc.text":"Documents","briefcase":"Work","camera":"Camera","airplane":"Travel","house":"Home","heart":"Favourites","star":"Starred","book":"Reading","graduationcap":"School","gamecontroller":"Games","cart":"Shopping","person.2":"People"]
+    static let folderSymbols: KeyValuePairs<String,String> = ["photo":String(localized:"Photos"),"film":String(localized:"Videos"),"music.note":String(localized:"Music"),"doc.text":String(localized:"Documents"),"briefcase":String(localized:"Work"),"camera":String(localized:"Camera"),"airplane":String(localized:"Travel"),"house":String(localized:"Home"),"heart":String(localized:"Favourites"),"star":String(localized:"Starred"),"book":String(localized:"Reading"),"graduationcap":String(localized:"School"),"gamecontroller":String(localized:"Games"),"cart":String(localized:"Shopping"),"person.2":String(localized:"People")]
     // Google's folder colours, used until Drive has listed its own.
     static let palette = ["#ac725e","#d06b64","#f83a22","#fa573c","#ff7537","#ffad46","#42d692","#16a765","#7bd148","#b3dc6c","#fbe983","#fad165","#92e1c0","#9fe1e7","#9fc6e7","#4986e7","#9a9cff","#b99aff","#8f8f8f","#cabdbf","#cca6ac","#f691b2","#cd74e6","#a47ae2"]
     // Google's grey for folders without a chosen colour. Zefi shows those as macOS does.
@@ -156,7 +163,35 @@ struct DriveFile: Codable, Identifiable, Hashable {
     var videoMediaMetadata: VideoDetails?
     var isFolder: Bool { mimeType == "application/vnd.google-apps.folder" }
     var isNative: Bool { mimeType.hasPrefix("application/vnd.google-apps.") && !isFolder }
-    var downloadable: Bool { !isFolder && !isNative && capabilities?.canDownload != false }
+    // Google Docs, Sheets, Slides and Drawings have no file of their own, so Zefi saves a copy Google exports.
+    struct ExportFormat: Hashable {
+        let mimeType: String, ext: String
+        var name: String {
+            switch ext { case "docx": String(localized:"Word document"); case "xlsx": String(localized:"Excel workbook"); case "pptx": String(localized:"PowerPoint presentation"); default: String(localized:"PDF document") }
+        }
+    }
+    static let exportFormats: [String:ExportFormat] = [
+        "application/vnd.google-apps.document": ExportFormat(mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",ext:"docx"),
+        "application/vnd.google-apps.spreadsheet": ExportFormat(mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ext:"xlsx"),
+        "application/vnd.google-apps.presentation": ExportFormat(mimeType:"application/vnd.openxmlformats-officedocument.presentationml.presentation",ext:"pptx"),
+        "application/vnd.google-apps.drawing": ExportFormat(mimeType:"application/pdf",ext:"pdf"),
+    ]
+    var export: ExportFormat? { Self.exportFormats[mimeType] }
+    var downloadable: Bool { !isFolder && (!isNative || export != nil) && capabilities?.canDownload != false }
+    var downloadHelp: String {
+        switch export?.ext {
+        case "docx": String(localized:"Download as a Word document")
+        case "xlsx": String(localized:"Download as an Excel workbook")
+        case "pptx": String(localized:"Download as a PowerPoint presentation")
+        case "pdf": String(localized:"Download as a PDF")
+        default: String(localized:"Download the original file")
+        }
+    }
+    // The name the download is saved under. An exported copy ends in its format's extension.
+    var saveName: String {
+        guard let export, !name.lowercased().hasSuffix("." + export.ext) else { return safeName(name) }
+        return safeName(name + "." + export.ext)
+    }
     var bytes: Int64? { size.flatMap(Int64.init) }
     var icon: String {
         if isFolder { return "folder.fill" }
@@ -199,7 +234,7 @@ struct DriveStorage: Codable, Equatable {
     private let openURL: (URL) -> Void
     // Seconds to wait before retry n (from zero): 2, 4, 8, 16, then 32.
     let retryDelay: (Int) -> Double
-    static let expiredMessage = "Your Google session has expired. Sign in again to continue."
+    static var expiredMessage: String { String(localized:"Your Google session has expired. Sign in again to continue.") }
     static let fileFields = "id,name,mimeType,size,modifiedTime,md5Checksum,thumbnailLink,resourceKey,capabilities(canDownload,canAddChildren,canMoveItemWithinDrive,canShare,canEdit),webViewLink,shared,isAppAuthorized,folderColorRgb,appProperties,imageMediaMetadata(width,height,time,cameraMake,cameraModel,lens,exposureTime,aperture,focalLength,isoSpeed,exposureBias,flashUsed),videoMediaMetadata(width,height,durationMillis)"
     nonisolated static func bundledClient() -> OAuthClient? {
         guard let url = Bundle.main.url(forResource:"ZefiOAuthClient",withExtension:"json"),
@@ -278,8 +313,8 @@ struct DriveStorage: Codable, Equatable {
                         let token = try await self.exchange(["code":code,"code_verifier":verifier,"redirect_uri":redirect,"grant_type":"authorization_code"], client: client)
                         guard self.signInAttempt == attempt else { return }
                         try self.store(token, existingRefresh: nil, client: client, newSignIn: true)
-                        if access == .move && !self.canMoveAnything { self.error = "Google did not give Zefi permission to move files. Try again and tick that box on Google’s page." }
-                        if access == .add && !self.canAdd { self.error = "Google did not give Zefi permission to add files. Try again and tick that box on Google’s page." }
+                        if access == .move && !self.canMoveAnything { self.error = String(localized:"Google did not give Zefi permission to move files. Try again and tick that box on Google’s page.") }
+                        if access == .add && !self.canAdd { self.error = String(localized:"Google did not give Zefi permission to add files. Try again and tick that box on Google’s page.") }
                         await self.loadAccount()
                     } catch { if self.signInAttempt == attempt { self.error = error.localizedDescription } }
                 }
@@ -312,7 +347,7 @@ struct DriveStorage: Codable, Equatable {
         guard let current = token, let client else { throw ZefiError("Connect Google Drive to continue.") }
         if !force && current.expiry.timeIntervalSinceNow > 90 { return current.access }
         if let refreshTask { return try await refreshTask.value.access }
-        guard let refresh = current.refresh else { expireSession(); throw ZefiError(Self.expiredMessage) }
+        guard let refresh = current.refresh else { expireSession(); throw ZefiError(verbatim:Self.expiredMessage) }
         let task = Task { @MainActor () throws -> StoredToken in
             do {
                 let updated = try await self.exchange(["grant_type":"refresh_token","refresh_token":refresh], client: client)
@@ -323,7 +358,7 @@ struct DriveStorage: Codable, Equatable {
             } catch let failure as TransferError where failure.reason == "invalid_grant" {
                 // Google rejected the saved login, so only a new sign-in can help.
                 if self.token?.refresh == refresh { self.expireSession() }
-                throw ZefiError(Self.expiredMessage)
+                throw ZefiError(verbatim:Self.expiredMessage)
             }
         }
         refreshTask = task
@@ -373,15 +408,15 @@ struct DriveStorage: Codable, Equatable {
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any]
         let details = root?["error"] as? [String:Any]
         let reason = (details?["errors"] as? [[String:Any]])?.first?["reason"] as? String ?? root?["error"] as? String
-        let message = details?["message"] as? String ?? root?["error_description"] as? String ?? "Request failed"
+        let message = details?["message"] as? String ?? root?["error_description"] as? String ?? String(localized:"Request failed")
         // Drive reports some temporary rate limits as 403 rather than 429.
         let limited = status == 429 || (status == 403 && ["rateLimitExceeded","userRateLimitExceeded"].contains(reason))
-        return TransferError(message: "\(message) (\(status))", retry: limited || status == 408 || status >= 500, status: status, reason: reason)
+        return TransferError(verbatim: "\(message) (\(status))", retry: limited || status == 408 || status >= 500, status: status, reason: reason)
     }
     private func clearAccount() { email = ""; name = ""; photo = nil; storage = nil }
     func loadAccount() async {
         guard let data = try? await request(path:"about", query:[.init(name:"fields",value:"user(displayName,emailAddress,photoLink),storageQuota(limit,usage),folderColorPalette")]), let about = try? JSONDecoder().decode(DriveAbout.self, from:data), let user = about.user, connected else { return }
-        email = user.emailAddress ?? user.displayName ?? "Google Drive"; name = user.displayName ?? ""; storage = about.storageQuota; folderColors = about.folderColorPalette ?? []
+        email = user.emailAddress ?? user.displayName ?? String(localized:"Google Drive"); name = user.displayName ?? ""; storage = about.storageQuota; folderColors = about.folderColorPalette ?? []
         // The photo is public, so it is requested without the access token, and only from Google.
         // Google's links end in a pixel size; ask for one that stays sharp in Settings.
         let link = user.photoLink?.replacingOccurrences(of:"=s[0-9]+$",with:"=s128",options:.regularExpression)

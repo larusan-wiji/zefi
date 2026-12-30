@@ -6,9 +6,9 @@ final class ZefiAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor weak var uploads: UploadManager?
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let count = uploads?.unfinished, count > 0 else { return .terminateNow }
-        let alert = NSAlert(); alert.messageText = "Stop uploading and quit?"
-        alert.informativeText = "\(count) upload\(count == 1 ? " has" : "s have") not finished and will need to start again."
-        alert.addButton(withTitle:"Keep Uploading"); alert.addButton(withTitle:"Quit")
+        let alert = NSAlert(); alert.messageText = String(localized:"Stop uploading and quit?")
+        alert.informativeText = String(localized:"\(count) uploads have not finished and will need to start again.")
+        alert.addButton(withTitle:String(localized:"Keep Uploading")); alert.addButton(withTitle:String(localized:"Quit"))
         return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
     }
     func applicationWillFinishLaunching(_ notification: Notification) { NSWindow.allowsAutomaticWindowTabbing = false }
